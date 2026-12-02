@@ -35,31 +35,46 @@ jobs:
         id: pack
         run: |
           UUID=$(jq -r '.uuid' extension/metadata.json)
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
           BUNDLE="${UUID}.shell-extension.zip"
-          rm -f "${BUNDLE}"
+          STAGING_DIR=$(mktemp -d)
+          cp -r extension/. "${STAGING_DIR}/"
+          rm -f "${STAGING_DIR}/schemas/gschemas.compiled"
+          jq --arg ver "nightly+${SHORT_SHA}" '. + {"version-name": $ver}' \
+            "${STAGING_DIR}/metadata.json" > "${STAGING_DIR}/metadata.json.tmp"
+          mv "${STAGING_DIR}/metadata.json.tmp" "${STAGING_DIR}/metadata.json"
+          rm -f "${BUNDLE}" SHA256SUMS.txt
           (
-            cd extension
-            zip -r "../${BUNDLE}" . -x 'schemas/gschemas.compiled' '*.DS_Store'
+            cd "${STAGING_DIR}"
+            zip -r "${GITHUB_WORKSPACE}/${BUNDLE}" . -x 'schemas/gschemas.compiled' '*.DS_Store'
           )
+          rm -rf "${STAGING_DIR}"
+          sha256sum "${BUNDLE}" > SHA256SUMS.txt
           unzip -l "${BUNDLE}"
+          cat SHA256SUMS.txt
           echo "uuid=${UUID}" >> "$GITHUB_OUTPUT"
           echo "bundle=${BUNDLE}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.pack.outputs.bundle }}
-          path: ${{ steps.pack.outputs.bundle }}
+          path: |
+            ${{ steps.pack.outputs.bundle }}
+            SHA256SUMS.txt
 
       - name: Update nightly GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           UUID: ${{ steps.pack.outputs.uuid }}
           BUNDLE: ${{ steps.pack.outputs.bundle }}
+          SHORT_SHA: ${{ steps.pack.outputs.short_sha }}
         run: |
-          SHORT_SHA=$(git rev-parse --short HEAD)
           COMMIT_MSG=$(git log -1 --pretty=%s)
           BUILD_DATE=$(date -u +"%Y-%m-%d %H:%M UTC")
+          BUILD_DATE_SHORT=$(date -u +"%Y-%m-%d")
+          RELEASE_TITLE="Nightly (${BUILD_DATE_SHORT} - ${SHORT_SHA})"
 
           cat > release-notes.md <<EOF
           Automated nightly build of **Boxxy Terminal Companion** for GNOME Shell 51+.
@@ -80,14 +95,14 @@ jobs:
           git push -f origin refs/tags/nightly
 
           if gh release view nightly >/dev/null 2>&1; then
-            gh release upload nightly "${BUNDLE}" --clobber
+            gh release upload nightly "${BUNDLE}" SHA256SUMS.txt --clobber
             gh release edit nightly \
-              --title "Nightly" \
+              --title "${RELEASE_TITLE}" \
               --notes-file release-notes.md \
               --prerelease
           else
-            gh release create nightly "${BUNDLE}" \
-              --title "Nightly" \
+            gh release create nightly "${BUNDLE}" SHA256SUMS.txt \
+              --title "${RELEASE_TITLE}" \
               --notes-file release-notes.md \
               --prerelease
           fi
