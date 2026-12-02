@@ -1,0 +1,93 @@
+name: Nightly Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nightly-release
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Build and Publish Nightly Extension Zip
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate metadata and GSettings schema
+        run: |
+          jq -e '.uuid and .name and ."shell-version"' extension/metadata.json > /dev/null
+          if ! command -v glib-compile-schemas >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y libglib2.0-bin
+          fi
+          glib-compile-schemas --strict --dry-run extension/schemas
+
+      - name: Pack extension zip
+        id: pack
+        run: |
+          UUID=$(jq -r '.uuid' extension/metadata.json)
+          BUNDLE="${UUID}.shell-extension.zip"
+          rm -f "${BUNDLE}"
+          (
+            cd extension
+            zip -r "../${BUNDLE}" . -x 'schemas/gschemas.compiled' '*.DS_Store'
+          )
+          unzip -l "${BUNDLE}"
+          echo "uuid=${UUID}" >> "$GITHUB_OUTPUT"
+          echo "bundle=${BUNDLE}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pack.outputs.bundle }}
+          path: ${{ steps.pack.outputs.bundle }}
+
+      - name: Update nightly GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UUID: ${{ steps.pack.outputs.uuid }}
+          BUNDLE: ${{ steps.pack.outputs.bundle }}
+        run: |
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          BUILD_DATE=$(date -u +"%Y-%m-%d %H:%M UTC")
+
+          cat > release-notes.md <<EOF
+          Automated nightly build of **Boxxy Terminal Companion** for GNOME Shell 51+.
+
+          - **Commit:** \`${SHORT_SHA}\` — ${COMMIT_MSG}
+          - **Built:** ${BUILD_DATE}
+
+          ### Install
+          \`\`\`bash
+          gnome-extensions install --force ${BUNDLE}
+          gnome-extensions enable ${UUID}
+          \`\`\`
+
+          *On Wayland, log out and back in if GNOME Shell has not discovered the newly installed extension yet.*
+          EOF
+
+          git tag -f nightly "${GITHUB_SHA}"
+          git push -f origin refs/tags/nightly
+
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release upload nightly "${BUNDLE}" --clobber
+            gh release edit nightly \
+              --title "Nightly" \
+              --notes-file release-notes.md \
+              --prerelease
+          else
+            gh release create nightly "${BUNDLE}" \
+              --title "Nightly" \
+              --notes-file release-notes.md \
+              --prerelease
+          fi

@@ -1,5 +1,5 @@
 {
-  "name": "Boxxy Terminal",
+  "name": "Boxxy Terminal Companion",
   "description": "Monitor and control Boxxy Terminal's background agent, restore detached shells, track pending reminders, and focus or spawn AI characters.",
   "uuid": "boxxy@boxxy.dev",
   "url": "https://github.com/boxxy-dev/gnome-shell-boxxy-companion",
