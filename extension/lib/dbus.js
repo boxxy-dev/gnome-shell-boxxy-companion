@@ -10,20 +10,29 @@ import {
     FDO_DBUS_IFACE,
     FDO_DBUS_NAME,
     FDO_DBUS_PATH,
+    HOLDER_KIND_COMPANION,
     METHOD_CANCEL_PENDING_TASK,
+    METHOD_CLOSE_COMPANION_SESSION,
     METHOD_GET_CONFIG_DIR,
     METHOD_GET_DAEMON_STATUS,
     METHOD_GET_DETACHED,
     METHOD_GET_PENDING_TASKS,
     METHOD_GET_SNAPSHOT,
     METHOD_GET_VERSION,
+    METHOD_OPEN_COMPANION_SESSION,
+    METHOD_PARK_COMPANION_HOLDER,
+    METHOD_POST_CLAW_MESSAGE,
+    METHOD_RELEASE_HOLDER,
+    METHOD_REQUEST_CONTINUE_SESSION,
     METHOD_REQUEST_FOCUS,
     METHOD_REQUEST_RELOAD,
     METHOD_REQUEST_SPAWN_CHARACTER,
     METHOD_REQUEST_STOP,
     METHOD_RESTORE_DETACHED,
     METHOD_TERMINATE_DETACHED,
+    METHOD_TRY_CLAIM_CHARACTER,
     SIGNAL_CLAIMS_CHANGED,
+    SIGNAL_CLAW_EVENT,
     SIGNAL_DETACHED_CHANGED,
     SIGNAL_PENDING_TASKS_CHANGED,
 } from './constants.js';
@@ -199,7 +208,50 @@ export class AgentClient {
         if (rev >= 0)
             this._lastRevision = rev;
 
-        this._callbacks.onCatalogChanged(Array.isArray(snapshot.catalog) ? snapshot.catalog : [], rev);
+        this._callbacks.onCatalogChanged(
+            Array.isArray(snapshot.catalog) ? snapshot.catalog : [],
+            Array.isArray(snapshot.claims) ? snapshot.claims : [],
+            rev
+        );
+    }
+
+    /**
+     * Subscribes to `ClawEvent(session_id, event_json)` with broker-level `arg0` filtering
+     * so GNOME Shell wakes only for events emitted by `sessionId`.
+     */
+    subscribeSessionEvents(sessionId, onEvent) {
+        if (!sessionId)
+            return () => {};
+
+        let subId = Gio.DBus.session.signal_subscribe(
+            DBUS_SERVICE_STABLE,
+            AGENT_IFACE,
+            SIGNAL_CLAW_EVENT,
+            AGENT_PATH,
+            String(sessionId),
+            Gio.DBusSignalFlags.NONE,
+            (_conn, _sender, _path, _iface, _signal, params) => {
+                try {
+                    const [sid, eventJson] = params.deepUnpack();
+                    if (sid !== sessionId || !eventJson)
+                        return;
+                    onEvent(JSON.parse(eventJson));
+                } catch (e) {
+                    reportDbusError('signal ClawEvent', e);
+                }
+            }
+        );
+        this._signalIds.push(subId);
+
+        return () => {
+            if (!subId)
+                return;
+            const idx = this._signalIds.indexOf(subId);
+            if (idx !== -1)
+                this._signalIds.splice(idx, 1);
+            Gio.DBus.session.signal_unsubscribe(subId);
+            subId = 0;
+        };
     }
 
     async _call(methodName, params = null, replyType = null) {
@@ -355,6 +407,249 @@ export class AgentClient {
                 return false;
             }
             reportDbusError('RequestSpawnCharacter failed', e);
+            return false;
+        }
+    }
+
+    async openCompanionSession(characterId, forceNew = false) {
+        try {
+            const reply = await this._call(
+                METHOD_OPEN_COMPANION_SESSION,
+                new GLib.Variant('(sb)', [String(characterId), Boolean(forceNew)]),
+                new GLib.VariantType('(s)')
+            );
+            if (!reply)
+                return {ok: false, error: 'Agent disconnected'};
+
+            const [json] = reply.deepUnpack();
+            const parsed = JSON.parse(json || '{}');
+            if (parsed?.Ok)
+                return {ok: true, snapshot: parsed.Ok};
+            if (typeof parsed?.Err === 'string' && parsed.Err)
+                return {ok: false, error: parsed.Err};
+            return {ok: false, error: 'Could not open character session.'};
+        } catch (e) {
+            if (isUnknownMethod(e)) {
+                // Graceful fallback if the running boxxy-agent binary has not been restarted yet
+                const holderId = `companion:${GLib.uuid_string_random()}`;
+                const claimRes = await this.tryClaimCompanion(holderId, characterId);
+                if (!claimRes.ok || !claimRes.session?.session_id)
+                    return claimRes;
+                const sessionId = claimRes.session.session_id;
+                await this.postClawMessage(sessionId, 'Initialize');
+                return {
+                    ok: true,
+                    legacy: true,
+                    snapshot: {
+                        holder_id: holderId,
+                        session_id: sessionId,
+                        character_id: String(characterId),
+                        surface_owner: 'companion',
+                        pane_id: null,
+                        is_thinking: false,
+                        active_status: null,
+                        total_items: 0,
+                        items: [],
+                    },
+                };
+            }
+            reportDbusError('OpenCompanionSession failed', e);
+            return {ok: false, error: e?.message || 'D-Bus error'};
+        }
+    }
+
+    async parkCompanionHolder(holderId) {
+        if (!holderId)
+            return;
+        try {
+            await this._call(
+                METHOD_PARK_COMPANION_HOLDER,
+                new GLib.Variant('(s)', [String(holderId)])
+            );
+        } catch (e) {
+            if (isUnknownMethod(e)) {
+                await this.releaseHolder(holderId);
+                return;
+            }
+            reportDbusError('ParkCompanionHolder failed', e);
+        }
+    }
+
+    async closeCompanionSession(target, fallbackHolderId = '') {
+        const key = String(target || fallbackHolderId || '').trim();
+        if (!key)
+            return false;
+        try {
+            const reply = await this._call(
+                METHOD_CLOSE_COMPANION_SESSION,
+                new GLib.Variant('(s)', [key]),
+                new GLib.VariantType('(b)')
+            );
+            if (!reply)
+                return false;
+            const [closed] = reply.deepUnpack();
+            return Boolean(closed);
+        } catch (e) {
+            if (isUnknownMethod(e)) {
+                const holder = String(fallbackHolderId || target || '').trim();
+                if (holder)
+                    await this.releaseHolder(holder);
+                return Boolean(holder);
+            }
+            reportDbusError('CloseCompanionSession failed', e);
+            return false;
+        }
+    }
+
+    parkCompanionHolderBestEffort(holderId) {
+        if (!holderId || !this._running)
+            return;
+        Gio.DBus.session.call(
+            DBUS_SERVICE_STABLE,
+            AGENT_PATH,
+            AGENT_IFACE,
+            METHOD_PARK_COMPANION_HOLDER,
+            new GLib.Variant('(s)', [String(holderId)]),
+            null,
+            Gio.DBusCallFlags.NO_AUTO_START,
+            2000,
+            null,
+            (conn, res) => {
+                try {
+                    conn.call_finish(res);
+                } catch (_e) {
+                    // Best-effort park during synchronous extension teardown
+                }
+            }
+        );
+    }
+
+    async tryClaimCompanion(holderId, characterId) {
+        try {
+            const reply = await this._call(
+                METHOD_TRY_CLAIM_CHARACTER,
+                new GLib.Variant('(sys)', [
+                    String(holderId),
+                    HOLDER_KIND_COMPANION,
+                    String(characterId),
+                ]),
+                new GLib.VariantType('(s)')
+            );
+            if (!reply)
+                return {ok: false, error: 'Agent disconnected'};
+            const [json] = reply.deepUnpack();
+            const parsed = JSON.parse(json || '{}');
+            if (parsed?.Ok)
+                return {ok: true, session: parsed.Ok};
+            if (parsed?.Err && typeof parsed.Err === 'object') {
+                if ('UnknownCharacter' in parsed.Err) {
+                    return {
+                        ok: false,
+                        error: 'Running Boxxy Agent is outdated — rebuild/install Boxxy and click Restart (↻) above.',
+                    };
+                }
+                if ('AlreadyTaken' in parsed.Err) {
+                    const holder = parsed.Err.AlreadyTaken?.holder_display_name || 'another pane';
+                    return {ok: false, error: `Already active in ${holder}.`};
+                }
+            }
+            return {ok: false, error: 'Could not claim character.'};
+        } catch (e) {
+            reportDbusError('TryClaimCharacter failed', e);
+            return {ok: false, error: e?.message || 'D-Bus error'};
+        }
+    }
+
+    async releaseHolder(holderId) {
+        if (!holderId)
+            return;
+        try {
+            await this._call(
+                METHOD_RELEASE_HOLDER,
+                new GLib.Variant('(s)', [String(holderId)])
+            );
+        } catch (e) {
+            reportDbusError('ReleaseHolder failed', e);
+        }
+    }
+
+    releaseHolderBestEffort(holderId) {
+        if (!holderId || !this._running)
+            return;
+        Gio.DBus.session.call(
+            DBUS_SERVICE_STABLE,
+            AGENT_PATH,
+            AGENT_IFACE,
+            METHOD_RELEASE_HOLDER,
+            new GLib.Variant('(s)', [String(holderId)]),
+            null,
+            Gio.DBusCallFlags.NO_AUTO_START,
+            2000,
+            null,
+            (conn, res) => {
+                try {
+                    conn.call_finish(res);
+                } catch (_e) {
+                    // Best-effort release during synchronous extension teardown
+                }
+            }
+        );
+    }
+
+    async postClawMessage(sessionId, messagePayload) {
+        if (!sessionId)
+            return false;
+        try {
+            await this._call(
+                METHOD_POST_CLAW_MESSAGE,
+                new GLib.Variant('(ss)', [
+                    String(sessionId),
+                    JSON.stringify(messagePayload),
+                ])
+            );
+            return true;
+        } catch (e) {
+            reportDbusError('PostClawMessage failed', e);
+            return false;
+        }
+    }
+
+    async sendQuickQuery(sessionId, query, cwd = '') {
+        const resolvedCwd = cwd || GLib.get_home_dir() || '';
+        return this.postClawMessage(sessionId, {
+            ClawQuery: {
+                query: String(query),
+                snapshot: '',
+                cwd: resolvedCwd,
+                image_attachments: [],
+                from_companion: true,
+            },
+        });
+    }
+
+    async abortQuickTurn(sessionId) {
+        return this.postClawMessage(sessionId, 'Abort');
+    }
+
+    async requestContinueSession(holderId, sessionId, characterId, cwd = '') {
+        const resolvedCwd = cwd || GLib.get_home_dir() || '';
+        try {
+            await this._call(
+                METHOD_REQUEST_CONTINUE_SESSION,
+                new GLib.Variant('(ssss)', [
+                    String(holderId || ''),
+                    String(sessionId || ''),
+                    String(characterId || ''),
+                    String(resolvedCwd),
+                ])
+            );
+            return true;
+        } catch (e) {
+            if (isUnknownMethod(e)) {
+                await this.releaseHolder(holderId);
+                return this.requestSpawnCharacter(characterId, resolvedCwd);
+            }
+            reportDbusError('RequestContinueSession failed', e);
             return false;
         }
     }

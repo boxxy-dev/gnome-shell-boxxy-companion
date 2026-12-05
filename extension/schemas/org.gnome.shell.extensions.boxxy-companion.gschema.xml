@@ -1,6 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
   <schema id="org.gnome.shell.extensions.boxxy-companion" path="/org/gnome/shell/extensions/boxxy-companion/">
+    <key name="shortcut-spotlight" type="as">
+      <default>['&lt;Super&gt;slash']</default>
+      <summary>Global shortcut to summon Character Spotlight dialog</summary>
+    </key>
+    <key name="spotlight-dim-background" type="b">
+      <default>false</default>
+      <summary>Dim the desktop background behind Character Spotlight</summary>
+    </key>
+    <key name="default-spotlight-character" type="s">
+      <default>''</default>
+      <summary>Default character slug or ID selected when summoning Character Spotlight (empty = last used)</summary>
+    </key>
+    <key name="always-new-conversation" type="b">
+      <default>true</default>
+      <summary>Start a new conversation when opening Spotlight or Quick Chat unless the character is already in use</summary>
+    </key>
     <key name="shortcut-1" type="as">
       <default>[]</default>
       <summary>Focus character shortcut 1</summary>
@@ -44,6 +60,23 @@
     <key name="shortcut-slugs" type="as">
       <default>['', '', '', '', '', '', '', '', '', '']</default>
       <summary>Slugs for shortcuts 1-10</summary>
+    </key>
+    <key name="shortcut-action" type="s">
+      <choices>
+        <choice value="spotlight"/>
+        <choice value="quick-chat"/>
+        <choice value="open-terminal"/>
+      </choices>
+      <default>'spotlight'</default>
+      <summary>Action when pressing a global character shortcut for an available character</summary>
+    </key>
+    <key name="auto-expand-characters" type="b">
+      <default>true</default>
+      <summary>Automatically expand available characters in the top-bar menu when roster is small</summary>
+    </key>
+    <key name="last-spotlight-character" type="s">
+      <default>''</default>
+      <summary>Last character slug or ID summoned in Character Spotlight</summary>
     </key>
   </schema>
 </schemalist>

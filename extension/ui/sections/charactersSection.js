@@ -3,37 +3,54 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-import {AVATAR_SIZE} from '../../lib/constants.js';
+import {AUTO_EXPAND_MAX_CHARS, AVATAR_SIZE} from '../../lib/constants.js';
 import {
     formatCharacterDuty,
     formatCharacterName,
     getActivePaneId,
+    hexToRgba,
     isCharacterActive,
     sanitizeHexColor,
 } from '../../lib/format.js';
 
 /**
- * Renders Active ("In Use") characters as spacious cards at the top for 1-click focus,
- * while tucking Available characters into a clean collapsible submenu with circular
- * signature-colored portraits and duty subtitles.
+ * Renders Active ("In Terminal") characters as spacious cards at the top (allowing
+ * either inline Quick Chat sync or 1-click pane focus) and Available characters
+ * inside a collapsible submenu (auto-expanded when small) with active-chat indicators.
  */
 export class CharactersSection {
-    constructor({avatarCache, onFocusCharacter, onSpawnCharacter}) {
+    constructor({
+        avatarCache,
+        onFocusCharacter,
+        onQuickChatCharacter,
+        onSpawnCharacter,
+        onExitCompanionCharacter,
+    }) {
         this._avatarCache = avatarCache;
         this._onFocusCharacter = onFocusCharacter;
+        this._onQuickChatCharacter = onQuickChatCharacter;
         this._onSpawnCharacter = onSpawnCharacter;
+        this._onExitCompanionCharacter = onExitCompanionCharacter;
+        this._autoExpand = true;
 
         this.section = new PopupMenu.PopupMenuSection();
+    }
+
+    setAutoExpand(enabled) {
+        this._autoExpand = Boolean(enabled);
     }
 
     clear() {
         this.section.removeAll();
     }
 
-    render(catalog) {
+    render(catalog, claims = [], thinkingHolders = {}) {
         this.section.removeAll();
 
         const list = Array.isArray(catalog) ? catalog : [];
+        const claimList = Array.isArray(claims) ? claims : [];
+        const thinkingMap =
+            thinkingHolders && typeof thinkingHolders === 'object' ? thinkingHolders : {};
         if (list.length === 0)
             return;
 
@@ -56,15 +73,18 @@ export class CharactersSection {
             });
             header.setOrnament(PopupMenu.Ornament.HIDDEN);
             header.add_child(new St.Label({
-                text: `Active Characters (${activeChars.length})`,
+                text: `Active in Terminal (${activeChars.length})`,
                 style_class: 'boxxy-section-header',
                 x_expand: true,
                 y_align: Clutter.ActorAlign.CENTER,
             }));
             this.section.addMenuItem(header);
 
-            for (const info of activeChars)
-                this.section.addMenuItem(this._createCharacterRow(info, true));
+            for (const info of activeChars) {
+                const paneId = getActivePaneId(info);
+                const liveStatus = paneId ? (thinkingMap[paneId] || '') : '';
+                this.section.addMenuItem(this._createActiveCharacterRow(info, liveStatus));
+            }
         }
 
         if (availableChars.length > 0) {
@@ -77,30 +97,40 @@ export class CharactersSection {
             subMenu.add_style_class_name('boxxy-available-submenu-header');
             subMenu.menu.box.add_style_class_name('boxxy-available-submenu-box');
 
-            for (const info of availableChars)
-                subMenu.menu.addMenuItem(this._createCharacterRow(info, false));
+            for (const info of availableChars) {
+                const compClaim = claimList.find(
+                    c => c.character_id === info.config?.id && c.holder_kind === 'Companion'
+                );
+                const hasParkedChat = Boolean(compClaim);
+                const liveStatus = compClaim?.holder_id
+                    ? (thinkingMap[compClaim.holder_id] || '')
+                    : '';
+                subMenu.menu.addMenuItem(
+                    this._createAvailableCharacterRow(info, hasParkedChat, liveStatus)
+                );
+            }
 
             this.section.addMenuItem(subMenu);
+
+            if (this._autoExpand && availableChars.length <= AUTO_EXPAND_MAX_CHARS)
+                subMenu.setSubmenuShown(true);
         }
     }
 
-    _createCharacterRow(info, isActive) {
+    _buildIdentityContent(info, liveStatus = '') {
         const cfg = info.config || {};
         const name = formatCharacterName(cfg.display_name || cfg.name) || 'Character';
-        const duty = formatCharacterDuty(cfg.duties);
+        const duty = liveStatus || formatCharacterDuty(cfg.duties);
         const safeColor = sanitizeHexColor(cfg.color);
 
-        const item = new PopupMenu.PopupBaseMenuItem({
-            reactive: true,
-            can_focus: true,
-            style_class: isActive
-                ? 'boxxy-char-item boxxy-char-item-active'
-                : 'boxxy-char-subitem',
+        const rowBox = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'boxxy-char-identity-box',
         });
-        item.setOrnament(PopupMenu.Ornament.HIDDEN);
 
-        const avatarSlug = info.has_avatar ? cfg.name : '';
-        item.add_child(this._avatarCache.createAvatar(avatarSlug, name, safeColor, AVATAR_SIZE));
+        rowBox.add_child(this._avatarCache.createAvatar(info, name, safeColor, AVATAR_SIZE));
 
         const textBox = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
@@ -125,7 +155,7 @@ export class CharactersSection {
 
         const accentDot = new St.Bin({
             style_class: 'boxxy-char-accent-dot',
-            style: `background-color: ${safeColor};`,
+            style: `background-color: ${liveStatus ? '#f8e45c' : safeColor};`,
             y_align: Clutter.ActorAlign.CENTER,
         });
         nameRow.add_child(accentDot);
@@ -135,37 +165,137 @@ export class CharactersSection {
         if (duty) {
             const dutyLabel = new St.Label({
                 text: duty,
-                style_class: 'boxxy-char-duty',
+                style_class: liveStatus
+                    ? 'boxxy-char-duty boxxy-char-duty-thinking'
+                    : 'boxxy-char-duty',
             });
             dutyLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
             textBox.add_child(dutyLabel);
         }
 
-        item.add_child(textBox);
+        rowBox.add_child(textBox);
+        return rowBox;
+    }
 
-        if (isActive) {
-            const pill = new St.Label({
-                text: 'In Use',
-                style_class: 'boxxy-char-pill-active',
+    _createActiveCharacterRow(info, liveStatus = '') {
+        const cfg = info.config || {};
+        const name = formatCharacterName(cfg.display_name || cfg.name) || 'Character';
+        const paneId = getActivePaneId(info);
+
+        const item = new PopupMenu.PopupBaseMenuItem({
+            reactive: false,
+            can_focus: false,
+            style_class: 'boxxy-char-item',
+        });
+        item.setOrnament(PopupMenu.Ornament.HIDDEN);
+
+        const chatBtn = new St.Button({
+            style_class: 'boxxy-char-quickchat-btn',
+            reactive: true,
+            can_focus: true,
+            track_hover: true,
+            x_expand: true,
+            accessible_name: `Chat with ${name}`,
+            child: this._buildIdentityContent(info, liveStatus),
+        });
+        chatBtn.connect('clicked', () => {
+            this._onQuickChatCharacter(info);
+        });
+        item.add_child(chatBtn);
+
+        const focusBtn = new St.Button({
+            label: 'Focus ↗',
+            style_class: 'boxxy-char-pill-active',
+            reactive: Boolean(paneId),
+            can_focus: Boolean(paneId),
+            track_hover: Boolean(paneId),
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        if (paneId)
+            focusBtn.connect('clicked', () => this._onFocusCharacter(paneId));
+        item.add_child(focusBtn);
+
+        return item;
+    }
+
+    _createAvailableCharacterRow(info, hasParkedChat = false, liveStatus = '') {
+        const cfg = info.config || {};
+        const name = formatCharacterName(cfg.display_name || cfg.name) || 'Character';
+        const safeColor = sanitizeHexColor(cfg.color);
+
+        const item = new PopupMenu.PopupBaseMenuItem({
+            reactive: false,
+            can_focus: false,
+            style_class: 'boxxy-char-subitem-row',
+        });
+        item.setOrnament(PopupMenu.Ornament.HIDDEN);
+
+        const chatContent = this._buildIdentityContent(info, liveStatus);
+
+        if (hasParkedChat) {
+            chatContent.add_child(new St.Label({
+                text: 'Active',
+                style_class: 'boxxy-char-pill-companion',
+                style: `background-color: ${hexToRgba(safeColor, 0.24)}; color: #ffffff;`,
                 y_align: Clutter.ActorAlign.CENTER,
-            });
-            item.add_child(pill);
-
-            const paneId = getActivePaneId(info);
-            if (paneId)
-                item.connect('activate', () => this._onFocusCharacter(paneId));
+            }));
         } else {
-            const openIcon = new St.Icon({
-                icon_name: 'go-next-symbolic',
-                icon_size: 14,
-                style_class: 'boxxy-char-open-icon',
+            chatContent.add_child(new St.Icon({
+                icon_name: 'user-available-symbolic',
+                icon_size: 15,
+                style_class: 'boxxy-char-chat-hint-icon',
                 y_align: Clutter.ActorAlign.CENTER,
-            });
-            item.add_child(openIcon);
+            }));
+        }
 
-            item.connect('activate', () => {
-                this._onSpawnCharacter(cfg.id || cfg.name);
+        const chatBtn = new St.Button({
+            style_class: 'boxxy-char-quickchat-btn',
+            reactive: true,
+            can_focus: true,
+            track_hover: true,
+            x_expand: true,
+            accessible_name: `Quick Chat with ${name}`,
+            child: chatContent,
+        });
+        chatBtn.connect('clicked', () => {
+            this._onQuickChatCharacter(info);
+        });
+        item.add_child(chatBtn);
+
+        const openTermBtn = new St.Button({
+            style_class: 'boxxy-circle-btn boxxy-char-open-term-btn',
+            reactive: true,
+            can_focus: true,
+            track_hover: true,
+            accessible_name: `Open ${name} in Boxxy Terminal`,
+            y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({
+                icon_name: 'utilities-terminal-symbolic',
+                icon_size: 14,
+            }),
+        });
+        openTermBtn.connect('clicked', () => {
+            this._onSpawnCharacter(cfg.id || cfg.name);
+        });
+        item.add_child(openTermBtn);
+
+        if (hasParkedChat && this._onExitCompanionCharacter) {
+            const exitBtn = new St.Button({
+                style_class: 'boxxy-circle-btn boxxy-circle-btn-danger boxxy-char-open-term-btn',
+                reactive: true,
+                can_focus: true,
+                track_hover: true,
+                accessible_name: `Exit ${name} Session`,
+                y_align: Clutter.ActorAlign.CENTER,
+                child: new St.Icon({
+                    icon_name: 'window-close-symbolic',
+                    icon_size: 14,
+                }),
             });
+            exitBtn.connect('clicked', () => {
+                this._onExitCompanionCharacter(info);
+            });
+            item.add_child(exitBtn);
         }
 
         return item;

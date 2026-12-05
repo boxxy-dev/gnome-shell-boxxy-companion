@@ -240,13 +240,31 @@
     color: #a8a7a3;
 }
 
+.boxxy-char-duty-thinking {
+    font-style: italic;
+    color: #e9d5ff;
+}
+
 .boxxy-char-pill-active {
     font-size: 0.78em;
     font-weight: 700;
     color: #33d17a;
     background-color: rgba(51, 209, 122, 0.16);
     border-radius: 99px;
-    padding: 4px 10px;
+    padding: 5px 11px;
+}
+
+.boxxy-char-pill-active:hover,
+.boxxy-char-pill-active:focus {
+    background-color: rgba(51, 209, 122, 0.28);
+    color: #ffffff;
+}
+
+.boxxy-char-pill-companion {
+    font-size: 0.72em;
+    font-weight: 700;
+    border-radius: 99px;
+    padding: 3px 9px;
 }
 
 /* ---- Collapsible Available Characters Dropdown ---- */
@@ -263,26 +281,632 @@
     padding: 6px 0;
 }
 
-.popup-sub-menu .boxxy-char-subitem {
-    padding: 9px 14px;
-    margin: 2px 6px;
+.popup-sub-menu .boxxy-char-subitem-row {
+    padding: 4px 8px;
+    margin: 2px 4px;
+    spacing: 6px;
+}
+
+.boxxy-char-identity-box {
     spacing: 12px;
+}
+
+.boxxy-char-quickchat-btn {
+    padding: 7px 10px;
     border-radius: 10px;
 }
 
-.popup-sub-menu .boxxy-char-subitem:hover,
-.popup-sub-menu .boxxy-char-subitem:focus {
+.boxxy-char-quickchat-btn:hover,
+.boxxy-char-quickchat-btn:focus {
     background-color: rgba(255, 255, 255, 0.1);
 }
 
-.boxxy-char-open-icon {
-    color: rgba(255, 255, 255, 0.45);
+.boxxy-char-quickchat-btn:active {
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.boxxy-char-chat-hint-icon {
+    color: rgba(255, 255, 255, 0.42);
     margin-right: 2px;
 }
 
-.popup-sub-menu .boxxy-char-subitem:hover .boxxy-char-open-icon,
-.popup-sub-menu .boxxy-char-subitem:focus .boxxy-char-open-icon {
+.boxxy-char-quickchat-btn:hover .boxxy-char-chat-hint-icon,
+.boxxy-char-quickchat-btn:focus .boxxy-char-chat-hint-icon {
     color: #ffffff;
+}
+
+.boxxy-char-open-term-btn {
+    width: 30px;
+    height: 30px;
+}
+
+.boxxy-btn-disabled {
+    opacity: 0.42;
+}
+
+/* ---- Ephemeral Inline Quick Chat ---- */
+
+.boxxy-popup-menu .boxxy-quickchat-wrapper {
+    padding: 2px 0;
+    margin: 2px 0;
+}
+
+.boxxy-quickchat-card {
+    padding: 12px;
+    spacing: 10px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-style: solid;
+    background-color: rgba(255, 255, 255, 0.055);
+}
+
+.boxxy-quickchat-header {
+    spacing: 8px;
+}
+
+.boxxy-quickchat-back-btn {
+    width: 28px;
+    height: 28px;
+}
+
+.boxxy-quickchat-stage {
+    padding: 10px 12px;
+    spacing: 8px;
+    border-radius: 11px;
+    background-color: rgba(0, 0, 0, 0.24);
+}
+
+.boxxy-quickchat-prompt-box {
+    padding-bottom: 6px;
+    border-bottom-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.boxxy-quickchat-prompt-label {
+    font-size: 0.82em;
+    font-weight: 600;
+    color: #c0bfbc;
+}
+
+.boxxy-quickchat-thinking-row {
+    spacing: 8px;
+    padding: 2px 0;
+}
+
+.boxxy-quickchat-thinking-label {
+    font-size: 0.86em;
+    font-style: italic;
+    color: #e9d5ff;
+}
+
+.boxxy-quickchat-stop-btn {
+    width: 24px;
+    height: 24px;
+}
+
+.boxxy-quickchat-scroll {
+    max-height: 240px;
+}
+
+.boxxy-quickchat-scroll-content {
+    spacing: 4px;
+}
+
+.boxxy-quickchat-reply-label {
+    font-size: 0.91em;
+    color: #f6f5f4;
+}
+
+.boxxy-quickchat-greeting {
+    font-style: italic;
+    color: #a8a7a3;
+}
+
+.boxxy-quickchat-error {
+    color: #ff9b93;
+}
+
+.boxxy-quickchat-composer {
+    spacing: 8px;
+}
+
+.boxxy-quickchat-entry {
+    border-radius: 99px;
+    padding: 7px 13px;
+    font-size: 0.92em;
+    background-color: rgba(0, 0, 0, 0.26);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+
+.boxxy-quickchat-entry:focus {
+    border-color: rgba(168, 85, 247, 0.72);
+}
+
+.boxxy-quickchat-send-btn {
+    width: 34px;
+    height: 34px;
+}
+
+/* ---- Center-Screen Character Spotlight Modal ---- */
+
+.boxxy-spotlight-dialog,
+.modal-dialog.boxxy-spotlight-dialog {
+    padding: 0;
+    spacing: 0;
+    border-width: 0;
+    border-color: transparent;
+    border-radius: 22px;
+    background-color: transparent;
+    box-shadow: none;
+    width: 680px;
+}
+
+.boxxy-spotlight-dialog .modal-dialog-content-box,
+.modal-dialog.boxxy-spotlight-dialog .modal-dialog-content-box {
+    padding: 0;
+    spacing: 0;
+    max-width: 680px;
+}
+
+.boxxy-spotlight-root {
+    border-radius: 22px;
+    border-width: 1px;
+    border-style: solid;
+    background-color: #19191f;
+    box-shadow: none;
+}
+
+.boxxy-spotlight-hero {
+    height: 264px;
+}
+
+.boxxy-spotlight-hero-art {
+    border-radius: 21px 21px 0 0;
+}
+
+.boxxy-spotlight-hero-scrim {
+    border-radius: 21px 21px 0 0;
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(14, 14, 19, 0.22);
+    background-gradient-end: #19191f;
+}
+
+.boxxy-spotlight-hero-overlay {
+    padding: 14px 18px 12px 18px;
+}
+
+.boxxy-spotlight-topbar {
+    spacing: 8px;
+}
+
+.boxxy-spotlight-switcher {
+    spacing: 6px;
+}
+
+.boxxy-spotlight-pill-inner {
+    spacing: 6px;
+}
+
+.boxxy-spotlight-pill-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 99px;
+}
+
+.boxxy-spotlight-pill-label {
+    font-size: 0.8em;
+    font-weight: 700;
+    color: #f6f5f4;
+}
+
+.boxxy-spotlight-char-pill {
+    padding: 5px 11px;
+    border-radius: 99px;
+    background-color: rgba(16, 16, 22, 0.68);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.16);
+}
+
+.boxxy-spotlight-char-pill:hover,
+.boxxy-spotlight-char-pill:focus {
+    background-color: rgba(36, 36, 46, 0.86);
+    border-color: rgba(255, 255, 255, 0.34);
+}
+
+.boxxy-spotlight-char-pill-selected {
+    color: #ffffff;
+}
+
+.boxxy-spotlight-top-actions {
+    spacing: 8px;
+}
+
+.boxxy-spotlight-handoff-btn {
+    font-size: 0.8em;
+    font-weight: 700;
+    color: #ffffff;
+    background-color: rgba(16, 16, 22, 0.72);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.2);
+    border-radius: 99px;
+    padding: 5px 13px;
+}
+
+.boxxy-spotlight-handoff-btn:hover,
+.boxxy-spotlight-handoff-btn:focus {
+    background-color: rgba(44, 44, 56, 0.9);
+}
+
+.boxxy-spotlight-exit-btn {
+    font-size: 0.8em;
+    font-weight: 700;
+    color: #ffaba3;
+    background-color: rgba(22, 14, 18, 0.76);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(224, 27, 36, 0.42);
+    border-radius: 99px;
+    padding: 5px 12px;
+}
+
+.boxxy-spotlight-exit-btn:hover,
+.boxxy-spotlight-exit-btn:focus {
+    background-color: rgba(224, 27, 36, 0.48);
+    border-color: rgba(255, 171, 163, 0.55);
+    color: #ffffff;
+}
+
+.boxxy-spotlight-close-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 99px;
+    background-color: rgba(16, 16, 22, 0.72);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #ebebeb;
+}
+
+.boxxy-spotlight-close-btn:hover,
+.boxxy-spotlight-close-btn:focus {
+    background-color: rgba(224, 27, 36, 0.48);
+    border-color: rgba(255, 171, 163, 0.45);
+    color: #ffffff;
+}
+
+.boxxy-spotlight-identity-row {
+    spacing: 13px;
+}
+
+.boxxy-spotlight-identity-text {
+    spacing: 2px;
+}
+
+.boxxy-spotlight-name-line {
+    spacing: 8px;
+}
+
+.boxxy-spotlight-name {
+    font-size: 1.38em;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.boxxy-spotlight-accent-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 99px;
+}
+
+.boxxy-spotlight-duty {
+    font-size: 0.86em;
+    color: #c8c7c3;
+}
+
+.boxxy-spotlight-status-pill {
+    font-size: 0.76em;
+    font-weight: 700;
+    color: #e6e5e2;
+    background-color: rgba(255, 255, 255, 0.1);
+    border-radius: 99px;
+    padding: 4px 11px;
+}
+
+.boxxy-spotlight-status-live {
+    color: #8ff0a4;
+    background-color: rgba(51, 209, 122, 0.2);
+}
+
+/* ---- Shared Bounded Chat Transcript & Code Cards ---- */
+
+.boxxy-transcript-root {
+    spacing: 8px;
+}
+
+.boxxy-transcript-scroll-spotlight {
+    max-height: 340px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background-color: rgba(0, 0, 0, 0.28);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.boxxy-transcript-scroll-popup {
+    max-height: 245px;
+}
+
+.boxxy-transcript-list {
+    spacing: 10px;
+}
+
+.boxxy-transcript-older-btn {
+    font-size: 0.76em;
+    font-weight: 700;
+    color: #b8b7b3;
+    background-color: rgba(255, 255, 255, 0.07);
+    border-radius: 99px;
+    padding: 4px 12px;
+}
+
+.boxxy-transcript-older-btn:hover,
+.boxxy-transcript-older-btn:focus {
+    background-color: rgba(255, 255, 255, 0.15);
+    color: #ffffff;
+}
+
+.boxxy-chat-user-row {
+    padding-left: 36px;
+}
+
+.boxxy-transcript-spotlight .boxxy-chat-user-row {
+    padding-left: 72px;
+}
+
+.boxxy-chat-user-bubble {
+    padding: 7px 12px;
+    spacing: 3px;
+    border-radius: 13px 13px 4px 13px;
+    border-width: 1px;
+    border-style: solid;
+}
+
+.boxxy-chat-attachment-label {
+    font-size: 0.74em;
+    font-weight: 700;
+    color: #d8d7d4;
+}
+
+.boxxy-chat-user-text {
+    font-size: 0.91em;
+    color: #ffffff;
+}
+
+.boxxy-chat-assistant-row {
+    spacing: 7px;
+    padding-right: 8px;
+}
+
+.boxxy-chat-artifacts-row {
+    spacing: 6px;
+}
+
+.boxxy-chat-artifact-chip {
+    font-size: 0.74em;
+    font-weight: 700;
+    color: #c8c7c3;
+    background-color: rgba(255, 255, 255, 0.075);
+    border-radius: 8px;
+    padding: 3px 8px;
+}
+
+.boxxy-chat-artifact-chip-link:hover,
+.boxxy-chat-artifact-chip-link:focus {
+    background-color: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+
+.boxxy-chat-assistant-prose {
+    font-size: 0.94em;
+    color: #f6f5f4;
+}
+
+.boxxy-code-card {
+    padding: 8px 11px;
+    spacing: 6px;
+    border-radius: 10px;
+    background-color: #101016;
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.09);
+}
+
+.boxxy-code-card-header {
+    padding-bottom: 4px;
+    border-bottom-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.07);
+}
+
+.boxxy-code-card-lang {
+    font-size: 0.74em;
+    font-weight: 800;
+    color: #a8a7a3;
+}
+
+.boxxy-code-card-meta {
+    font-size: 0.72em;
+    color: #7c7b77;
+}
+
+.boxxy-code-card-body {
+    font-family: monospace;
+    font-size: 0.86em;
+    color: #f6f5f4;
+}
+
+.boxxy-code-card-more-btn {
+    font-size: 0.78em;
+    font-weight: 700;
+    padding: 3px 0 1px 0;
+}
+
+.boxxy-code-card-more-btn:hover,
+.boxxy-code-card-more-btn:focus {
+    color: #ffffff;
+}
+
+.boxxy-transcript-error-box {
+    padding: 8px 10px;
+    border-radius: 9px;
+    background-color: rgba(224, 27, 36, 0.14);
+}
+
+.boxxy-transcript-thinking-row {
+    spacing: 9px;
+    padding: 4px 2px 2px 2px;
+}
+
+.boxxy-spotlight-body {
+    padding: 4px 18px 8px 18px;
+    spacing: 10px;
+}
+
+.boxxy-spotlight-callout {
+    padding: 12px 14px;
+    spacing: 12px;
+    border-radius: 13px;
+    background-color: rgba(255, 255, 255, 0.055);
+}
+
+.boxxy-spotlight-callout-text {
+    font-size: 0.9em;
+    color: #deddda;
+}
+
+.boxxy-spotlight-greeting-box {
+    padding: 11px 14px;
+    border-left-width: 3px;
+    border-style: solid;
+    border-radius: 4px 12px 12px 4px;
+    background-color: rgba(255, 255, 255, 0.045);
+}
+
+.boxxy-spotlight-greeting-label {
+    font-size: 0.94em;
+    font-style: italic;
+    color: #d6d5d2;
+}
+
+.boxxy-spotlight-exchange {
+    padding: 12px 14px;
+    spacing: 10px;
+    border-radius: 14px;
+    background-color: rgba(0, 0, 0, 0.28);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.boxxy-spotlight-prompt-row {
+    spacing: 9px;
+    padding-bottom: 8px;
+    border-bottom-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.boxxy-spotlight-prompt-tag {
+    font-size: 0.68em;
+    font-weight: 800;
+    border-radius: 6px;
+    padding: 2px 7px;
+}
+
+.boxxy-spotlight-prompt-label {
+    font-size: 0.88em;
+    font-weight: 600;
+    color: #deddda;
+}
+
+.boxxy-spotlight-thinking-row {
+    spacing: 9px;
+    padding: 2px 0;
+}
+
+.boxxy-spotlight-pulse-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 99px;
+}
+
+.boxxy-spotlight-thinking-label {
+    font-size: 0.88em;
+    font-style: italic;
+    color: #e9d5ff;
+}
+
+.boxxy-spotlight-stop-btn {
+    padding: 4px 11px;
+    font-size: 0.78em;
+}
+
+.boxxy-spotlight-scroll {
+    max-height: 290px;
+}
+
+.boxxy-spotlight-scroll-content {
+    spacing: 6px;
+}
+
+.boxxy-spotlight-reply-label {
+    font-size: 0.95em;
+    color: #f6f5f4;
+}
+
+.boxxy-spotlight-composer-section {
+    padding: 4px 18px 14px 18px;
+    spacing: 8px;
+}
+
+.boxxy-spotlight-input-row {
+    spacing: 10px;
+}
+
+.boxxy-spotlight-entry {
+    border-radius: 99px;
+    padding: 10px 16px;
+    font-size: 0.98em;
+    background-color: rgba(0, 0, 0, 0.34);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+
+.boxxy-spotlight-entry:focus {
+    border-color: rgba(168, 85, 247, 0.78);
+}
+
+.boxxy-spotlight-send-btn {
+    width: 38px;
+    height: 38px;
+}
+
+.boxxy-spotlight-hints-row {
+    padding-top: 2px;
+}
+
+.boxxy-spotlight-hints-label {
+    font-size: 0.75em;
+    color: #8a8985;
 }
 
 /* ---- Footer Quick Actions ---- */
@@ -300,4 +924,13 @@
 
 .boxxy-footer-label {
     font-size: 0.95em;
+}
+
+.boxxy-footer-shortcut-hint {
+    font-size: 0.76em;
+    font-weight: 700;
+    color: #9a9996;
+    background-color: rgba(255, 255, 255, 0.08);
+    border-radius: 7px;
+    padding: 2px 8px;
 }
