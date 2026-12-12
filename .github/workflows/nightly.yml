@@ -43,14 +43,29 @@ jobs:
           jq --arg ver "nightly+${SHORT_SHA}" '. + {"version-name": $ver}' \
             "${STAGING_DIR}/metadata.json" > "${STAGING_DIR}/metadata.json.tmp"
           mv "${STAGING_DIR}/metadata.json.tmp" "${STAGING_DIR}/metadata.json"
-          rm -f "${BUNDLE}" SHA256SUMS.txt
+          rm -f "${BUNDLE}" SHA256SUMS.txt release-manifest.json
           (
             cd "${STAGING_DIR}"
             zip -r "${GITHUB_WORKSPACE}/${BUNDLE}" . -x 'schemas/gschemas.compiled' '*.DS_Store'
           )
           rm -rf "${STAGING_DIR}"
-          sha256sum "${BUNDLE}" > SHA256SUMS.txt
+          PUBLISHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          jq -n \
+            --arg commit "${SHORT_SHA}" \
+            --arg published_at "${PUBLISHED_AT}" \
+            --arg summary "${COMMIT_MSG}" \
+            --slurpfile meta extension/metadata.json \
+            '{
+              schema_version: 1,
+              commit: $commit,
+              published_at: $published_at,
+              summary: $summary,
+              shell_versions: ($meta[0]."shell-version" // [])
+            }' > release-manifest.json
+          sha256sum "${BUNDLE}" release-manifest.json > SHA256SUMS.txt
           unzip -l "${BUNDLE}"
+          cat release-manifest.json
           cat SHA256SUMS.txt
           echo "uuid=${UUID}" >> "$GITHUB_OUTPUT"
           echo "bundle=${BUNDLE}" >> "$GITHUB_OUTPUT"
@@ -62,6 +77,7 @@ jobs:
           name: ${{ steps.pack.outputs.bundle }}
           path: |
             ${{ steps.pack.outputs.bundle }}
+            release-manifest.json
             SHA256SUMS.txt
 
       - name: Update nightly GitHub Release
@@ -95,13 +111,13 @@ jobs:
           git push -f origin refs/tags/nightly
 
           if gh release view nightly >/dev/null 2>&1; then
-            gh release upload nightly "${BUNDLE}" SHA256SUMS.txt --clobber
+            gh release upload nightly "${BUNDLE}" release-manifest.json SHA256SUMS.txt --clobber
             gh release edit nightly \
               --title "${RELEASE_TITLE}" \
               --notes-file release-notes.md \
               --prerelease
           else
-            gh release create nightly "${BUNDLE}" SHA256SUMS.txt \
+            gh release create nightly "${BUNDLE}" release-manifest.json SHA256SUMS.txt \
               --title "${RELEASE_TITLE}" \
               --notes-file release-notes.md \
               --prerelease
