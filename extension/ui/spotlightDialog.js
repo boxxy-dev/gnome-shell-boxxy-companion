@@ -10,6 +10,7 @@ import {SPOTLIGHT_AVATAR_SIZE} from '../lib/constants.js';
 import {
     formatCharacterDuty,
     formatCharacterName,
+    formatTaskCountdown,
     getActivePaneId,
     hexToRgba,
     isCharacterActive,
@@ -17,7 +18,10 @@ import {
 } from '../lib/format.js';
 import {ChatTranscriptView} from './chatTranscript.js';
 
-const MAX_SWITCHER_PILLS = 5;
+const MAX_SWITCHER_AVATARS = 5;
+const PICKER_AVATAR_SIZE = 38;
+const SWITCHER_AVATAR_SIZE = SPOTLIGHT_AVATAR_SIZE;
+const PICKER_COLUMNS = 2;
 
 const SpotlightModal = GObject.registerClass(
 class SpotlightModal extends ModalDialog.ModalDialog {
@@ -95,6 +99,7 @@ export class CharacterSpotlight {
         onStartAgent,
         onSendQuery,
         onAbortTurn,
+        onCancelTask,
     }) {
         this._avatarCache = avatarCache;
         this._onSelectCharacter = onSelectCharacter;
@@ -107,11 +112,13 @@ export class CharacterSpotlight {
         this._onStartAgent = onStartAgent;
         this._onSendQuery = onSendQuery;
         this._onAbortTurn = onAbortTurn;
+        this._onCancelTask = onCancelTask;
 
         this._daemonRunning = false;
         this._catalog = [];
         this._claims = [];
         this._thinkingHolders = {};
+        this._pendingTasks = [];
         this._charInfo = null;
         this._seed = '';
         this._surfaceOwner = 'companion';
@@ -124,6 +131,21 @@ export class CharacterSpotlight {
         this._errorText = '';
         this._entryFocused = false;
         this._focusIdleId = 0;
+
+        this._pickerOpen = false;
+        this._pickerQuery = '';
+        this._pickerFiltered = [];
+        this._pickerSelectedIdx = 0;
+        this._pickerCards = [];
+
+        this._tasksDrawerOpen = false;
+        this._taskCountdownEntries = [];
+        this._taskTimerId = 0;
+
+        this._promptHistory = [];
+        this._historyIndex = -1;
+        this._historyDraft = '';
+        this._navigatingHistory = false;
 
         this._dialog = new SpotlightModal(() => this._handleDismissRequest());
         this._build();
@@ -160,8 +182,21 @@ export class CharacterSpotlight {
         this._nameLabel = null;
         this._accentDot = null;
         this._dutyLabel = null;
+        this._taskPill = null;
+        this._taskPillIcon = null;
+        this._taskPillLabel = null;
+        this._modelPill = null;
         this._statusPill = null;
         this._offlineBox = null;
+        this._tasksDrawer = null;
+        this._taskCountdownEntries = [];
+        this._pickerBox = null;
+        this._pickerEntry = null;
+        this._pickerCountLabel = null;
+        this._pickerScroll = null;
+        this._pickerGrid = null;
+        this._pickerCards = [];
+        this._pickerFiltered = [];
         this._composerBox = null;
         this._entry = null;
         this._sendBtn = null;
@@ -171,6 +206,43 @@ export class CharacterSpotlight {
         if (this._focusIdleId) {
             GLib.Source.remove(this._focusIdleId);
             this._focusIdleId = 0;
+        }
+        this._stopTaskCountdown();
+    }
+
+    _stopTaskCountdown() {
+        if (this._taskTimerId) {
+            GLib.Source.remove(this._taskTimerId);
+            this._taskTimerId = 0;
+        }
+    }
+
+    _startTaskCountdown() {
+        this._stopTaskCountdown();
+        if (this._taskCountdownEntries.length === 0)
+            return;
+
+        this._tickTaskCountdowns();
+        this._taskTimerId = GLib.timeout_add_seconds(
+            GLib.PRIORITY_DEFAULT,
+            1,
+            () => {
+                if (!this.isOpen || !this._tasksDrawerOpen || this._taskCountdownEntries.length === 0) {
+                    this._taskTimerId = 0;
+                    return GLib.SOURCE_REMOVE;
+                }
+                this._tickTaskCountdowns();
+                return GLib.SOURCE_CONTINUE;
+            }
+        );
+        GLib.Source.set_name_by_id(this._taskTimerId, '[boxxy] spotlight-task-countdown');
+    }
+
+    _tickTaskCountdowns() {
+        for (const {subLabel, task} of this._taskCountdownEntries) {
+            if (!subLabel)
+                continue;
+            subLabel.set_text(formatTaskCountdown(task.due_at_unix, task.remaining_secs));
         }
     }
 
@@ -289,7 +361,7 @@ export class CharacterSpotlight {
 
         heroOverlay.add_child(new St.Widget({y_expand: true}));
 
-        // Bottom Identity Row inside Hero
+        // Bottom Identity Row inside Hero (clicking identity toggles character picker)
         const identityRow = new St.BoxLayout({
             orientation: Clutter.Orientation.HORIZONTAL,
             x_expand: true,
@@ -297,10 +369,17 @@ export class CharacterSpotlight {
             style_class: 'boxxy-spotlight-identity-row',
         });
 
+        const identityInner = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'boxxy-spotlight-identity-inner',
+        });
+
         this._avatarSlot = new St.Bin({
             y_align: Clutter.ActorAlign.CENTER,
         });
-        identityRow.add_child(this._avatarSlot);
+        identityInner.add_child(this._avatarSlot);
 
         const idTextCol = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
@@ -337,20 +416,84 @@ export class CharacterSpotlight {
         this._dutyLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         idTextCol.add_child(this._dutyLabel);
 
-        identityRow.add_child(idTextCol);
+        identityInner.add_child(idTextCol);
+
+        const identityBtn = new St.Button({
+            style_class: 'boxxy-spotlight-identity-btn',
+            reactive: true,
+            can_focus: false,
+            track_hover: true,
+            x_expand: true,
+            accessible_name: 'Switch Character (Ctrl+K)',
+            child: identityInner,
+        });
+        identityBtn.connect('clicked', () => {
+            if (this._daemonRunning && this._catalog.length > 1)
+                this._togglePicker();
+        });
+        identityRow.add_child(identityBtn);
+
+        const heroBadges = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'boxxy-spotlight-hero-badges',
+        });
+
+        const taskPillInner = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'boxxy-spotlight-task-pill-inner',
+        });
+        this._taskPillIcon = new St.Icon({
+            icon_name: 'alarm-symbolic',
+            icon_size: 13,
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'boxxy-spotlight-task-pill-icon',
+        });
+        this._taskPillLabel = new St.Label({
+            text: '',
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'boxxy-spotlight-task-pill-label',
+        });
+        taskPillInner.add_child(this._taskPillIcon);
+        taskPillInner.add_child(this._taskPillLabel);
+
+        this._taskPill = new St.Button({
+            style_class: 'boxxy-spotlight-task-pill',
+            reactive: true,
+            can_focus: true,
+            track_hover: true,
+            accessible_name: 'View Pending Tasks',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+            child: taskPillInner,
+        });
+        this._taskPill.connect('clicked', () => this._toggleTasksDrawer());
+        heroBadges.add_child(this._taskPill);
+
+        this._modelPill = new St.Label({
+            text: '',
+            style_class: 'boxxy-spotlight-model-pill',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._modelPill.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        heroBadges.add_child(this._modelPill);
 
         this._statusPill = new St.Label({
             text: 'Ready',
             style_class: 'boxxy-spotlight-status-pill',
             y_align: Clutter.ActorAlign.CENTER,
         });
-        identityRow.add_child(this._statusPill);
+        heroBadges.add_child(this._statusPill);
+
+        identityRow.add_child(heroBadges);
 
         heroOverlay.add_child(identityRow);
         heroStack.add_child(heroOverlay);
         root.add_child(heroStack);
 
-        // 2. Body Stage (Offline Banner + Shared Bounded Chat Transcript)
+        // 2. Body Stage (Offline Banner + Searchable Character Picker + Chat Transcript)
         const bodyBox = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
@@ -385,8 +528,102 @@ export class CharacterSpotlight {
         this._offlineBox.add_child(startBtn);
         bodyBox.add_child(this._offlineBox);
 
+        // Inline Searchable Character Picker
+        this._pickerBox = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+            style_class: 'boxxy-spotlight-picker',
+            visible: false,
+        });
+
+        const pickerHeader = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'boxxy-spotlight-picker-header',
+        });
+
+        this._pickerEntry = new St.Entry({
+            hint_text: 'Search characters…',
+            can_focus: true,
+            x_expand: true,
+            style_class: 'boxxy-spotlight-picker-entry',
+            primary_icon: new St.Icon({
+                icon_name: 'system-search-symbolic',
+                icon_size: 15,
+                style_class: 'boxxy-spotlight-picker-search-icon',
+            }),
+        });
+        this._pickerEntry.clutter_text.single_line_mode = true;
+        this._pickerEntry.clutter_text.activatable = true;
+        this._pickerEntry.clutter_text.connect('text-changed', () => {
+            this._pickerQuery = this._pickerEntry.get_text() || '';
+            this._pickerSelectedIdx = 0;
+            this._renderPickerGrid();
+        });
+        this._pickerEntry.clutter_text.connect('activate', () => {
+            this._confirmPickerSelection();
+        });
+        pickerHeader.add_child(this._pickerEntry);
+
+        this._pickerCountLabel = new St.Label({
+            text: '',
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'boxxy-spotlight-picker-count',
+        });
+        pickerHeader.add_child(this._pickerCountLabel);
+
+        const pickerBackBtn = new St.Button({
+            label: 'Done',
+            style_class: 'boxxy-spotlight-picker-done-btn',
+            reactive: true,
+            can_focus: true,
+            track_hover: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        pickerBackBtn.connect('clicked', () => this._closePicker());
+        pickerHeader.add_child(pickerBackBtn);
+
+        this._pickerBox.add_child(pickerHeader);
+
+        this._pickerScroll = new St.ScrollView({
+            style_class: 'boxxy-spotlight-picker-scroll',
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            x_expand: true,
+        });
+        this._pickerGrid = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+            style_class: 'boxxy-spotlight-picker-grid',
+        });
+        this._pickerScroll.set_child(this._pickerGrid);
+        this._pickerBox.add_child(this._pickerScroll);
+
+        const pickerHintRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            x_expand: true,
+            x_align: Clutter.ActorAlign.CENTER,
+            style_class: 'boxxy-spotlight-hints-row',
+        });
+        pickerHintRow.add_child(new St.Label({
+            text: 'Type to filter  •  Arrows Navigate  •  Enter Select  •  Esc Back to Chat',
+            style_class: 'boxxy-spotlight-hints-label',
+        }));
+        this._pickerBox.add_child(pickerHintRow);
+
+        bodyBox.add_child(this._pickerBox);
+
+        // Collapsible Pending Tasks Drawer for current character
+        this._tasksDrawer = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+            style_class: 'boxxy-spotlight-tasks-drawer',
+            visible: false,
+        });
+        bodyBox.add_child(this._tasksDrawer);
+
         this._transcript = new ChatTranscriptView({
-            variant: 'spotlight',
             onOpenInApp: () => this._activateHandoff(),
             onAbortTurn: () => this._onAbortTurn(),
         });
@@ -416,7 +653,13 @@ export class CharacterSpotlight {
         this._entry.clutter_text.single_line_mode = true;
         this._entry.clutter_text.activatable = true;
         this._entry.clutter_text.connect('activate', () => this._submitEntry(false));
-        this._entry.clutter_text.connect('text-changed', () => this._syncComposerStyle());
+        this._entry.clutter_text.connect('text-changed', () => {
+            if (!this._navigatingHistory) {
+                this._historyIndex = -1;
+                this._historyDraft = '';
+            }
+            this._syncComposerStyle();
+        });
         this._entry.clutter_text.connect('key-focus-in', () => {
             this._entryFocused = true;
             this._syncComposerStyle();
@@ -451,7 +694,7 @@ export class CharacterSpotlight {
             style_class: 'boxxy-spotlight-hints-row',
         });
         hintRow.add_child(new St.Label({
-            text: 'Enter Send  •  Ctrl+Enter Open in Boxxy  •  Ctrl+N New  •  Ctrl+W Exit  •  Ctrl+Tab Switch  •  Esc Hide',
+            text: 'Enter Send  •  Ctrl+Enter Boxxy  •  Ctrl+K Characters  •  Ctrl+N New  •  Ctrl+Tab Next  •  Esc Hide',
             style_class: 'boxxy-spotlight-hints-label',
         }));
         this._composerBox.add_child(hintRow);
@@ -479,6 +722,15 @@ export class CharacterSpotlight {
         const ctrl = Boolean(state & Clutter.ModifierType.CONTROL_MASK);
         const shift = Boolean(state & Clutter.ModifierType.SHIFT_MASK);
         const alt = Boolean(state & Clutter.ModifierType.MOD1_MASK);
+
+        if (ctrl && !shift && !alt && (symbol === Clutter.KEY_k || symbol === Clutter.KEY_K)) {
+            if (this._daemonRunning && this._catalog.length > 0)
+                this._togglePicker();
+            return Clutter.EVENT_STOP;
+        }
+
+        if (this._pickerOpen)
+            return this._handlePickerKeyPress(symbol, ctrl, shift, alt);
 
         if (symbol === Clutter.KEY_Escape) {
             this._handleDismissRequest();
@@ -524,7 +776,566 @@ export class CharacterSpotlight {
             }
         }
 
+        if (!ctrl && !alt && !shift && this._entryFocused) {
+            if (symbol === Clutter.KEY_Up) {
+                if (this._navigatePromptHistory(-1))
+                    return Clutter.EVENT_STOP;
+            } else if (symbol === Clutter.KEY_Down) {
+                if (this._navigatePromptHistory(1))
+                    return Clutter.EVENT_STOP;
+            }
+        }
+
         return Clutter.EVENT_PROPAGATE;
+    }
+
+    setPromptHistory(items) {
+        if (!Array.isArray(items))
+            return;
+        const merged = [];
+        for (const raw of items) {
+            const text = typeof raw === 'string' ? raw.trim() : '';
+            if (text && merged[merged.length - 1] !== text)
+                merged.push(text);
+        }
+        // Preserve any prompts typed locally during this session not yet in DB snapshot
+        for (const local of this._promptHistory) {
+            if (local && merged[merged.length - 1] !== local && !merged.includes(local))
+                merged.push(local);
+        }
+        if (merged.length > 100)
+            merged.splice(0, merged.length - 100);
+        this._promptHistory = merged;
+        if (this._historyIndex >= this._promptHistory.length)
+            this._historyIndex = -1;
+    }
+
+    _recordPromptHistory(text) {
+        const trimmed = (text || '').trim();
+        if (!trimmed)
+            return;
+        if (this._promptHistory[this._promptHistory.length - 1] !== trimmed) {
+            this._promptHistory.push(trimmed);
+            if (this._promptHistory.length > 100)
+                this._promptHistory.splice(0, this._promptHistory.length - 100);
+        }
+        this._historyIndex = -1;
+        this._historyDraft = '';
+    }
+
+    _navigatePromptHistory(direction) {
+        if (!this._entry || this._promptHistory.length === 0)
+            return false;
+
+        let nextText = null;
+        if (direction < 0) {
+            // Up: step older
+            if (this._historyIndex === -1) {
+                this._historyDraft = this._entry.get_text() || '';
+                this._historyIndex = this._promptHistory.length - 1;
+            } else if (this._historyIndex > 0) {
+                this._historyIndex--;
+            }
+            nextText = this._promptHistory[this._historyIndex];
+        } else {
+            // Down: step newer or restore draft
+            if (this._historyIndex === -1)
+                return false;
+            if (this._historyIndex < this._promptHistory.length - 1) {
+                this._historyIndex++;
+                nextText = this._promptHistory[this._historyIndex];
+            } else {
+                this._historyIndex = -1;
+                nextText = this._historyDraft;
+                this._historyDraft = '';
+            }
+        }
+
+        if (nextText === null || nextText === undefined)
+            return false;
+
+        this._navigatingHistory = true;
+        this._entry.set_text(nextText);
+        this._entry.clutter_text.set_cursor_position(-1);
+        this._entry.clutter_text.set_selection(-1, -1);
+        this._navigatingHistory = false;
+        this._syncComposerStyle();
+        return true;
+    }
+
+    _handlePickerKeyPress(symbol, ctrl, shift, alt) {
+        if (symbol === Clutter.KEY_Escape) {
+            this._closePicker();
+            return Clutter.EVENT_STOP;
+        }
+
+        const isEnter =
+            symbol === Clutter.KEY_Return ||
+            symbol === Clutter.KEY_KP_Enter ||
+            symbol === Clutter.KEY_ISO_Enter;
+
+        if (isEnter) {
+            this._confirmPickerSelection();
+            return Clutter.EVENT_STOP;
+        }
+
+        const isTab =
+            symbol === Clutter.KEY_Tab ||
+            symbol === Clutter.KEY_ISO_Left_Tab ||
+            symbol === Clutter.KEY_KP_Tab;
+
+        if (isTab && !ctrl && !alt) {
+            const reverse = shift || symbol === Clutter.KEY_ISO_Left_Tab;
+            this._movePickerSelection(reverse ? -1 : 1);
+            return Clutter.EVENT_STOP;
+        }
+
+        if (symbol === Clutter.KEY_Down) {
+            this._movePickerSelection(PICKER_COLUMNS);
+            return Clutter.EVENT_STOP;
+        }
+        if (symbol === Clutter.KEY_Up) {
+            this._movePickerSelection(-PICKER_COLUMNS);
+            return Clutter.EVENT_STOP;
+        }
+        if (symbol === Clutter.KEY_Right && !(this._pickerEntry?.get_text() || '')) {
+            this._movePickerSelection(1);
+            return Clutter.EVENT_STOP;
+        }
+        if (symbol === Clutter.KEY_Left && !(this._pickerEntry?.get_text() || '')) {
+            this._movePickerSelection(-1);
+            return Clutter.EVENT_STOP;
+        }
+
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _togglePicker() {
+        if (this._pickerOpen)
+            this._closePicker();
+        else
+            this._openPicker();
+    }
+
+    _openPicker() {
+        if (!this._daemonRunning || this._catalog.length === 0)
+            return;
+
+        this._pickerOpen = true;
+        this._pickerQuery = '';
+        if (this._pickerEntry)
+            this._pickerEntry.set_text('');
+
+        const currentId = this.characterId;
+        const currentIdx = this._catalog.findIndex(c => c.config?.id === currentId);
+        this._pickerSelectedIdx = currentIdx >= 0 ? currentIdx : 0;
+
+        this._syncAll();
+        this._focusPickerEntry();
+    }
+
+    _closePicker() {
+        if (!this._pickerOpen)
+            return;
+        this._pickerOpen = false;
+        this._pickerQuery = '';
+        if (this._pickerEntry)
+            this._pickerEntry.set_text('');
+        this._syncAll();
+        this.focusEntry();
+    }
+
+    _focusPickerEntry() {
+        if (!this._pickerEntry || !this.isOpen)
+            return;
+        this._clearTimers();
+        this._focusIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._focusIdleId = 0;
+            if (this._pickerEntry?.mapped && this._pickerBox?.visible)
+                global.stage.set_key_focus(this._pickerEntry.clutter_text);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _movePickerSelection(delta) {
+        const len = this._pickerFiltered.length;
+        if (len === 0)
+            return;
+        let next = this._pickerSelectedIdx + delta;
+        if (next < 0)
+            next = len - 1;
+        else if (next >= len)
+            next = 0;
+        this._pickerSelectedIdx = next;
+        this._syncPickerHighlight();
+    }
+
+    _confirmPickerSelection() {
+        const target = this._pickerFiltered[this._pickerSelectedIdx];
+        if (!target)
+            return;
+        this._pickerOpen = false;
+        this._pickerQuery = '';
+        if (this._pickerEntry)
+            this._pickerEntry.set_text('');
+        this._onSelectCharacter(target);
+    }
+
+    _syncPickerHighlight() {
+        for (let i = 0; i < this._pickerCards.length; i++) {
+            const {btn, color, isCurrent} = this._pickerCards[i];
+            const isSelected = i === this._pickerSelectedIdx;
+            if (isSelected) {
+                btn.add_style_class_name('boxxy-spotlight-picker-card-selected');
+                btn.style =
+                    `border-color: ${color}; ` +
+                    `background-color: ${hexToRgba(color, 0.22)};`;
+            } else {
+                btn.remove_style_class_name('boxxy-spotlight-picker-card-selected');
+                btn.style = isCurrent
+                    ? `border-color: ${hexToRgba(color, 0.45)};`
+                    : '';
+            }
+        }
+
+        const activeCard = this._pickerCards[this._pickerSelectedIdx]?.btn;
+        const vadj = this._pickerScroll?.vadjustment;
+        if (activeCard && vadj) {
+            const row = activeCard.get_parent();
+            if (row) {
+                const box = row.get_allocation_box();
+                const top = box.y1;
+                const bottom = box.y2;
+                const cur = vadj.value;
+                const page = vadj.page_size;
+                if (top < cur)
+                    vadj.set_value(top);
+                else if (bottom > cur + page)
+                    vadj.set_value(Math.max(0, bottom - page));
+            }
+        }
+    }
+
+    _getPendingTasksFor(info) {
+        const charId = info?.config?.id;
+        const charSlug = info?.config?.name;
+        if (!charId && !charSlug)
+            return [];
+        return this._pendingTasks.filter(task =>
+            (charId && task.character_id === charId) ||
+            (charSlug && task.character_slug === charSlug)
+        );
+    }
+
+    _getPendingTaskCount(info) {
+        return this._getPendingTasksFor(info).length;
+    }
+
+    _toggleTasksDrawer() {
+        const tasks = this._daemonRunning && this._charInfo
+            ? this._getPendingTasksFor(this._charInfo)
+            : [];
+        if (tasks.length === 0) {
+            this._tasksDrawerOpen = false;
+            this._renderTasksDrawer();
+            return;
+        }
+        if (this._pickerOpen)
+            this._pickerOpen = false;
+        this._tasksDrawerOpen = !this._tasksDrawerOpen;
+        this._syncAll();
+    }
+
+    _renderTasksDrawer() {
+        this._stopTaskCountdown();
+        this._taskCountdownEntries = [];
+        if (!this._tasksDrawer)
+            return;
+        this._tasksDrawer.destroy_all_children();
+
+        const tasks = this._daemonRunning && this._charInfo && !this._pickerOpen
+            ? this._getPendingTasksFor(this._charInfo)
+            : [];
+
+        if (!this._tasksDrawerOpen || tasks.length === 0) {
+            if (tasks.length === 0)
+                this._tasksDrawerOpen = false;
+            this._tasksDrawer.visible = false;
+            this._taskPill?.remove_style_class_name('boxxy-spotlight-task-pill-active');
+            return;
+        }
+
+        const safeColor = sanitizeHexColor(this._charInfo?.config?.color);
+        this._tasksDrawer.visible = true;
+        this._tasksDrawer.style = `border-left-color: ${safeColor};`;
+        this._taskPill?.add_style_class_name('boxxy-spotlight-task-pill-active');
+
+        for (const task of tasks) {
+            const row = new St.BoxLayout({
+                orientation: Clutter.Orientation.HORIZONTAL,
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+                style_class: 'boxxy-spotlight-task-row',
+            });
+
+            row.add_child(new St.Icon({
+                icon_name: 'alarm-symbolic',
+                icon_size: 14,
+                y_align: Clutter.ActorAlign.CENTER,
+                style_class: 'boxxy-spotlight-task-icon',
+                style: `color: ${safeColor};`,
+            }));
+
+            const payloadLabel = new St.Label({
+                text: (task.payload || 'Scheduled Reminder').trim(),
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+                style_class: 'boxxy-spotlight-task-payload',
+            });
+            payloadLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            row.add_child(payloadLabel);
+
+            const countdown = formatTaskCountdown(task.due_at_unix, task.remaining_secs);
+            const subLabel = new St.Label({
+                text: countdown,
+                y_align: Clutter.ActorAlign.CENTER,
+                style_class: 'boxxy-spotlight-task-countdown',
+            });
+            row.add_child(subLabel);
+            this._taskCountdownEntries.push({subLabel, task});
+
+            if (task.pane_id && task.id && this._onCancelTask) {
+                const cancelBtn = new St.Button({
+                    style_class: 'boxxy-circle-btn boxxy-circle-btn-danger boxxy-spotlight-task-cancel-btn',
+                    reactive: true,
+                    can_focus: true,
+                    track_hover: true,
+                    accessible_name: 'Cancel Task',
+                    y_align: Clutter.ActorAlign.CENTER,
+                    child: new St.Icon({
+                        icon_name: 'window-close-symbolic',
+                        icon_size: 12,
+                    }),
+                });
+                cancelBtn.connect('clicked', () => {
+                    this._onCancelTask(task.pane_id, task.id);
+                });
+                row.add_child(cancelBtn);
+            }
+
+            this._tasksDrawer.add_child(row);
+        }
+
+        if (this.isOpen)
+            this._startTaskCountdown();
+    }
+
+    _getCharacterLiveMeta(info) {
+        const cfg = info?.config || {};
+        const selected = cfg.id === this.characterId;
+        const inTerm = isCharacterActive(info);
+        const paneId = getActivePaneId(info);
+        const compClaim = this._claims.find(
+            c => c.character_id === cfg.id && c.holder_kind === 'Companion'
+        );
+        const hasCompClaim = Boolean(compClaim);
+        const isThinking = selected
+            ? this._thinking
+            : Boolean(
+                (paneId && this._thinkingHolders[paneId]) ||
+                (compClaim?.holder_id && this._thinkingHolders[compClaim.holder_id])
+            );
+        const pendingTaskCount = this._getPendingTaskCount(info);
+        return {selected, inTerm, hasCompClaim, isThinking, pendingTaskCount};
+    }
+
+    _renderPickerGrid() {
+        if (!this._pickerGrid)
+            return;
+        this._pickerGrid.destroy_all_children();
+        this._pickerCards = [];
+
+        const q = (this._pickerQuery || '').trim().toLowerCase();
+        const filtered = q
+            ? this._catalog.filter(info => {
+                const cfg = info?.config || {};
+                const display = formatCharacterName(cfg.display_name || cfg.name).toLowerCase();
+                const slug = (cfg.name || '').toLowerCase();
+                const duty = formatCharacterDuty(cfg.duties).toLowerCase();
+                const model = (info?.model_label || '').toLowerCase();
+                return (
+                    display.includes(q) ||
+                    slug.includes(q) ||
+                    duty.includes(q) ||
+                    model.includes(q)
+                );
+            })
+            : [...this._catalog];
+
+        this._pickerFiltered = filtered;
+        if (this._pickerSelectedIdx >= filtered.length)
+            this._pickerSelectedIdx = Math.max(0, filtered.length - 1);
+
+        if (this._pickerCountLabel) {
+            this._pickerCountLabel.set_text(
+                q
+                    ? `${filtered.length} / ${this._catalog.length}`
+                    : `${this._catalog.length}`
+            );
+        }
+
+        if (filtered.length === 0) {
+            const emptyLabel = new St.Label({
+                text: `No characters matching “${this._pickerQuery.trim()}”`,
+                x_align: Clutter.ActorAlign.CENTER,
+                style_class: 'boxxy-spotlight-picker-empty',
+            });
+            this._pickerGrid.add_child(emptyLabel);
+            return;
+        }
+
+        for (let i = 0; i < filtered.length; i += PICKER_COLUMNS) {
+            const rowBox = new St.BoxLayout({
+                orientation: Clutter.Orientation.HORIZONTAL,
+                homogeneous: true,
+                x_expand: true,
+                style_class: 'boxxy-spotlight-picker-row',
+            });
+
+            for (let col = 0; col < PICKER_COLUMNS; col++) {
+                const idx = i + col;
+                const info = filtered[idx];
+                if (!info) {
+                    rowBox.add_child(new St.Widget({x_expand: true}));
+                    continue;
+                }
+
+                const cfg = info.config || {};
+                const name = formatCharacterName(cfg.display_name || cfg.name) || 'Character';
+                const duty = formatCharacterDuty(cfg.duties);
+                const modelLabel = (info.model_label || '').trim();
+                const color = sanitizeHexColor(cfg.color);
+                const {selected: isCurrent, inTerm, hasCompClaim, isThinking, pendingTaskCount} =
+                    this._getCharacterLiveMeta(info);
+
+                const cardInner = new St.BoxLayout({
+                    orientation: Clutter.Orientation.HORIZONTAL,
+                    x_expand: true,
+                    y_align: Clutter.ActorAlign.CENTER,
+                    style_class: 'boxxy-spotlight-picker-card-inner',
+                });
+
+                cardInner.add_child(
+                    this._avatarCache.createAvatar(info, name, color, PICKER_AVATAR_SIZE)
+                );
+
+                const textCol = new St.BoxLayout({
+                    orientation: Clutter.Orientation.VERTICAL,
+                    x_expand: true,
+                    y_align: Clutter.ActorAlign.CENTER,
+                    style_class: 'boxxy-spotlight-picker-card-text',
+                });
+
+                const titleRow = new St.BoxLayout({
+                    orientation: Clutter.Orientation.HORIZONTAL,
+                    y_align: Clutter.ActorAlign.CENTER,
+                    style_class: 'boxxy-spotlight-picker-title-row',
+                });
+
+                const nameLabel = new St.Label({
+                    text: name,
+                    style_class: 'boxxy-spotlight-picker-name',
+                    y_align: Clutter.ActorAlign.CENTER,
+                });
+                nameLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+                titleRow.add_child(nameLabel);
+
+                if (isThinking || inTerm || hasCompClaim) {
+                    const dotColor = isThinking
+                        ? '#f8e45c'
+                        : (inTerm ? '#33d17a' : color);
+                    titleRow.add_child(new St.Bin({
+                        style_class: 'boxxy-spotlight-pill-dot',
+                        style: `background-color: ${dotColor};`,
+                        y_align: Clutter.ActorAlign.CENTER,
+                    }));
+                }
+
+                if (pendingTaskCount > 0) {
+                    const badgeBox = new St.BoxLayout({
+                        orientation: Clutter.Orientation.HORIZONTAL,
+                        y_align: Clutter.ActorAlign.CENTER,
+                        style_class: 'boxxy-spotlight-picker-task-badge',
+                    });
+                    badgeBox.add_child(new St.Icon({
+                        icon_name: 'alarm-symbolic',
+                        icon_size: 11,
+                        y_align: Clutter.ActorAlign.CENTER,
+                        style: `color: ${color};`,
+                    }));
+                    badgeBox.add_child(new St.Label({
+                        text: `${pendingTaskCount}`,
+                        y_align: Clutter.ActorAlign.CENTER,
+                    }));
+                    titleRow.add_child(badgeBox);
+                }
+
+                textCol.add_child(titleRow);
+
+                const subText = isThinking
+                    ? 'Working…'
+                    : (inTerm
+                        ? (modelLabel ? `Live in Terminal · ${modelLabel}` : 'Live in Terminal')
+                        : (modelLabel || duty || cfg.name || ''));
+                if (subText) {
+                    const subLabel = new St.Label({
+                        text: subText,
+                        style_class: isThinking
+                            ? 'boxxy-spotlight-picker-duty boxxy-char-duty-thinking'
+                            : 'boxxy-spotlight-picker-duty',
+                    });
+                    subLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+                    textCol.add_child(subLabel);
+                }
+
+                cardInner.add_child(textCol);
+
+                const catalogIdx = this._catalog.indexOf(info);
+                if (!q && catalogIdx >= 0 && catalogIdx < 9) {
+                    cardInner.add_child(new St.Label({
+                        text: `Alt+${catalogIdx + 1}`,
+                        y_align: Clutter.ActorAlign.CENTER,
+                        style_class: 'boxxy-spotlight-picker-shortcut',
+                    }));
+                }
+
+                const cardBtn = new St.Button({
+                    style_class: 'boxxy-spotlight-picker-card',
+                    reactive: true,
+                    can_focus: true,
+                    track_hover: true,
+                    x_expand: true,
+                    accessible_name: `Select ${name}`,
+                    child: cardInner,
+                });
+                cardBtn.connect('enter-event', () => {
+                    this._pickerSelectedIdx = idx;
+                    this._syncPickerHighlight();
+                    return Clutter.EVENT_PROPAGATE;
+                });
+                cardBtn.connect('clicked', () => {
+                    this._pickerSelectedIdx = idx;
+                    this._confirmPickerSelection();
+                });
+
+                rowBox.add_child(cardBtn);
+                this._pickerCards.push({btn: cardBtn, color, isCurrent});
+            }
+
+            this._pickerGrid.add_child(rowBox);
+        }
+
+        this._syncPickerHighlight();
     }
 
     _triggerNewChat() {
@@ -599,6 +1410,11 @@ export class CharacterSpotlight {
 
     close() {
         this._clearTimers();
+        this._pickerOpen = false;
+        this._pickerQuery = '';
+        this._tasksDrawerOpen = false;
+        this._historyIndex = -1;
+        this._historyDraft = '';
         if (this._dialog && this.isOpen)
             this._dialog.close();
     }
@@ -630,8 +1446,22 @@ export class CharacterSpotlight {
     setThinkingHolders(holdersMap) {
         this._thinkingHolders =
             holdersMap && typeof holdersMap === 'object' ? holdersMap : {};
-        if (this.isOpen)
+        if (this.isOpen) {
             this._renderSwitcher();
+            if (this._pickerOpen)
+                this._renderPickerGrid();
+        }
+    }
+
+    setPendingTasks(tasks) {
+        this._pendingTasks = Array.isArray(tasks) ? tasks : [];
+        if (this.isOpen) {
+            this._renderSwitcher();
+            this._syncHeroBadges();
+            this._renderTasksDrawer();
+            if (this._pickerOpen)
+                this._renderPickerGrid();
+        }
     }
 
     setCatalog(catalog, claims = []) {
@@ -662,7 +1492,8 @@ export class CharacterSpotlight {
 
         if (this.isOpen) {
             this._syncAll();
-            this.focusEntry();
+            if (!this._pickerOpen)
+                this.focusEntry();
         }
     }
 
@@ -681,7 +1512,7 @@ export class CharacterSpotlight {
 
         if (this.isOpen) {
             this._syncAll();
-            if (this._ready && !this._thinking)
+            if (!this._pickerOpen && this._ready && !this._thinking)
                 this.focusEntry();
         }
     }
@@ -706,6 +1537,7 @@ export class CharacterSpotlight {
             }
             if (!this._ready || this._thinking)
                 return;
+            this._recordPromptHistory(text);
             this._entry.set_text('');
             this.close();
             this._onSendAndContinue(text);
@@ -715,6 +1547,7 @@ export class CharacterSpotlight {
         if (!text || !this._ready || this._thinking)
             return;
 
+        this._recordPromptHistory(text);
         this._entry.set_text('');
         this._onSendQuery(text);
     }
@@ -728,67 +1561,125 @@ export class CharacterSpotlight {
             return;
 
         const currentId = this.characterId;
-        let visibleChars = this._catalog.slice(0, MAX_SWITCHER_PILLS);
+        let visibleChars = this._catalog.slice(0, MAX_SWITCHER_AVATARS);
         if (currentId && !visibleChars.some(c => c.config?.id === currentId)) {
             const activeItem = this._catalog.find(c => c.config?.id === currentId);
             if (activeItem)
-                visibleChars = [...visibleChars.slice(0, MAX_SWITCHER_PILLS - 1), activeItem];
+                visibleChars = [...visibleChars.slice(0, MAX_SWITCHER_AVATARS - 1), activeItem];
         }
 
         for (const info of visibleChars) {
             const cfg = info.config || {};
             const name = formatCharacterName(cfg.display_name || cfg.name) || 'Character';
             const color = sanitizeHexColor(cfg.color);
-            const selected = cfg.id === currentId;
-            const inTerm = isCharacterActive(info);
-            const paneId = getActivePaneId(info);
-            const compClaim = this._claims.find(
-                c => c.character_id === cfg.id && c.holder_kind === 'Companion'
-            );
-            const hasCompClaim = Boolean(compClaim);
-            const isCharThinking = selected
-                ? this._thinking
-                : Boolean(
-                    (paneId && this._thinkingHolders[paneId]) ||
-                    (compClaim?.holder_id && this._thinkingHolders[compClaim.holder_id])
-                );
+            const {selected, inTerm, hasCompClaim, isThinking, pendingTaskCount} =
+                this._getCharacterLiveMeta(info);
 
-            const pillContent = new St.BoxLayout({
-                orientation: Clutter.Orientation.HORIZONTAL,
-                y_align: Clutter.ActorAlign.CENTER,
-                style_class: 'boxxy-spotlight-pill-inner',
+            const avatarStack = new St.Widget({
+                layout_manager: new Clutter.BinLayout(),
+                width: SWITCHER_AVATAR_SIZE,
+                height: SWITCHER_AVATAR_SIZE,
             });
 
-            pillContent.add_child(new St.Bin({
-                style_class: 'boxxy-spotlight-pill-dot',
-                style: `background-color: ${isCharThinking ? '#f8e45c' : (inTerm ? '#33d17a' : color)};`,
-                y_align: Clutter.ActorAlign.CENTER,
-            }));
+            avatarStack.add_child(
+                this._avatarCache.createAvatar(info, name, color, SWITCHER_AVATAR_SIZE)
+            );
 
-            pillContent.add_child(new St.Label({
-                text: isCharThinking && !selected ? `${name}…` : name,
-                style_class: 'boxxy-spotlight-pill-label',
-                y_align: Clutter.ActorAlign.CENTER,
-            }));
+            if (isThinking || pendingTaskCount > 0 || inTerm || (hasCompClaim && !selected)) {
+                const dotColor = isThinking
+                    ? '#f8e45c'
+                    : (pendingTaskCount > 0
+                        ? '#ffa348'
+                        : (inTerm ? '#33d17a' : color));
+                avatarStack.add_child(new St.Bin({
+                    style_class: 'boxxy-spotlight-avatar-badge',
+                    style: `background-color: ${dotColor};`,
+                    x_align: Clutter.ActorAlign.END,
+                    y_align: Clutter.ActorAlign.END,
+                }));
+            }
 
-            const pillBtn = new St.Button({
+            const avatarBtn = new St.Button({
                 style_class: selected
-                    ? 'boxxy-spotlight-char-pill boxxy-spotlight-char-pill-selected'
-                    : 'boxxy-spotlight-char-pill',
+                    ? 'boxxy-spotlight-avatar-btn boxxy-spotlight-avatar-btn-selected'
+                    : 'boxxy-spotlight-avatar-btn',
                 style: selected
-                    ? `background-color: ${hexToRgba(color, 0.42)}; border-color: ${color};`
+                    ? `border-color: ${color}; background-color: ${hexToRgba(color, 0.34)};`
                     : (hasCompClaim ? `border-color: ${hexToRgba(color, 0.48)};` : ''),
                 reactive: true,
                 can_focus: true,
                 track_hover: true,
                 accessible_name: `Switch to ${name}`,
                 y_align: Clutter.ActorAlign.CENTER,
-                child: pillContent,
+                child: avatarStack,
             });
-            pillBtn.connect('clicked', () => {
+            avatarBtn.connect('clicked', () => {
+                if (this._pickerOpen)
+                    this._pickerOpen = false;
                 this._onSelectCharacter(info);
             });
-            this._switcherBox.add_child(pillBtn);
+            this._switcherBox.add_child(avatarBtn);
+        }
+
+        if (this._catalog.length > 1) {
+            const overflow = Math.max(0, this._catalog.length - visibleChars.length);
+            const moreBtn = new St.Button({
+                style_class: this._pickerOpen
+                    ? 'boxxy-spotlight-more-btn boxxy-spotlight-more-btn-active'
+                    : 'boxxy-spotlight-more-btn',
+                reactive: true,
+                can_focus: true,
+                track_hover: true,
+                accessible_name: 'Browse All Characters (Ctrl+K)',
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+
+            if (overflow > 0) {
+                moreBtn.set_label(`+${overflow}`);
+            } else {
+                moreBtn.set_child(new St.Icon({
+                    icon_name: 'view-grid-symbolic',
+                    icon_size: 15,
+                }));
+            }
+
+            moreBtn.connect('clicked', () => this._togglePicker());
+            this._switcherBox.add_child(moreBtn);
+        }
+    }
+
+    _syncHeroBadges() {
+        if (this._taskPill && this._taskPillLabel) {
+            const taskCount = this._daemonRunning && this._charInfo
+                ? this._getPendingTaskCount(this._charInfo)
+                : 0;
+            if (taskCount > 0) {
+                const safeColor = sanitizeHexColor(this._charInfo?.config?.color);
+                const arrow = this._tasksDrawerOpen ? '▴' : '▾';
+                this._taskPillLabel.set_text(
+                    taskCount === 1 ? `1 Task ${arrow}` : `${taskCount} Tasks ${arrow}`
+                );
+                if (this._taskPillIcon)
+                    this._taskPillIcon.style = `color: ${safeColor};`;
+                this._taskPill.style = this._tasksDrawerOpen
+                    ? `background-color: ${hexToRgba(safeColor, 0.24)}; border-color: ${hexToRgba(safeColor, 0.65)};`
+                    : `border-color: ${hexToRgba(safeColor, 0.45)};`;
+                this._taskPill.visible = true;
+            } else {
+                this._taskPill.visible = false;
+            }
+        }
+
+        if (this._modelPill) {
+            const modelLabel = this._daemonRunning && this._charInfo?.model_label
+                ? String(this._charInfo.model_label).trim()
+                : '';
+            if (modelLabel) {
+                this._modelPill.set_text(modelLabel);
+                this._modelPill.visible = true;
+            } else {
+                this._modelPill.visible = false;
+            }
         }
     }
 
@@ -908,16 +1799,33 @@ export class CharacterSpotlight {
         this._handoffBtn.label = isPane ? 'Focus in Boxxy ↗' : 'Continue in Boxxy ↗';
         this._handoffBtn.style = `border-color: ${hexToRgba(safeColor, 0.55)};`;
 
+        this._syncHeroBadges();
         this._syncHeaderStatus();
 
         if (!this._daemonRunning) {
+            this._pickerOpen = false;
+            this._tasksDrawerOpen = false;
             this._offlineBox.visible = true;
+            this._pickerBox.visible = false;
+            this._renderTasksDrawer();
             this._transcript.actor.visible = false;
             this._composerBox.visible = false;
             return;
         }
 
         this._offlineBox.visible = false;
+
+        if (this._pickerOpen) {
+            this._pickerBox.visible = true;
+            this._renderTasksDrawer();
+            this._transcript.actor.visible = false;
+            this._composerBox.visible = false;
+            this._renderPickerGrid();
+            return;
+        }
+
+        this._pickerBox.visible = false;
+        this._renderTasksDrawer();
         this._transcript.actor.visible = Boolean(this._charInfo);
         this._composerBox.visible = Boolean(this._charInfo);
         this._entry.hint_text = `Ask ${name} anything…`;

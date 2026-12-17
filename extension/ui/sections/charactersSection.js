@@ -15,20 +15,20 @@ import {
 
 /**
  * Renders Active ("In Terminal") characters as spacious cards at the top (allowing
- * either inline Quick Chat sync or 1-click pane focus) and Available characters
+ * either Character Spotlight chat or 1-click pane focus) and Available characters
  * inside a collapsible submenu (auto-expanded when small) with active-chat indicators.
  */
 export class CharactersSection {
     constructor({
         avatarCache,
         onFocusCharacter,
-        onQuickChatCharacter,
+        onOpenSpotlightCharacter,
         onSpawnCharacter,
         onExitCompanionCharacter,
     }) {
         this._avatarCache = avatarCache;
         this._onFocusCharacter = onFocusCharacter;
-        this._onQuickChatCharacter = onQuickChatCharacter;
+        this._onOpenSpotlightCharacter = onOpenSpotlightCharacter;
         this._onSpawnCharacter = onSpawnCharacter;
         this._onExitCompanionCharacter = onExitCompanionCharacter;
         this._autoExpand = true;
@@ -190,16 +190,16 @@ export class CharactersSection {
         item.setOrnament(PopupMenu.Ornament.HIDDEN);
 
         const chatBtn = new St.Button({
-            style_class: 'boxxy-char-quickchat-btn',
+            style_class: 'boxxy-char-spotlight-btn',
             reactive: true,
             can_focus: true,
             track_hover: true,
             x_expand: true,
-            accessible_name: `Chat with ${name}`,
+            accessible_name: `Open ${name} in Spotlight`,
             child: this._buildIdentityContent(info, liveStatus),
         });
         chatBtn.connect('clicked', () => {
-            this._onQuickChatCharacter(info);
+            this._onOpenSpotlightCharacter(info);
         });
         item.add_child(chatBtn);
 
@@ -249,16 +249,16 @@ export class CharactersSection {
         }
 
         const chatBtn = new St.Button({
-            style_class: 'boxxy-char-quickchat-btn',
+            style_class: 'boxxy-char-spotlight-btn',
             reactive: true,
             can_focus: true,
             track_hover: true,
             x_expand: true,
-            accessible_name: `Quick Chat with ${name}`,
+            accessible_name: `Open ${name} in Spotlight`,
             child: chatContent,
         });
         chatBtn.connect('clicked', () => {
-            this._onQuickChatCharacter(info);
+            this._onOpenSpotlightCharacter(info);
         });
         item.add_child(chatBtn);
 

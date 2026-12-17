@@ -22,8 +22,7 @@ function artifactPrefix(kind) {
 }
 
 /**
- * Shared bounded `St` conversation transcript renderer for Character Spotlight
- * and Top-Bar Quick Chat.
+ * Bounded `St` conversation transcript renderer for Character Spotlight.
  *
  * Renders up to `MAX_COMPANION_UI_ITEMS` recent turns using native `St` user bubbles,
  * Pango prose blocks, dedicated `.boxxy-code-card` containers (folding long snippets
@@ -31,11 +30,9 @@ function artifactPrefix(kind) {
  */
 export class ChatTranscriptView {
     constructor({
-        variant = 'spotlight', // 'spotlight' | 'popup'
         onOpenInApp,
         onAbortTurn,
     }) {
-        this._variant = variant;
         this._onOpenInApp = onOpenInApp;
         this._onAbortTurn = onAbortTurn;
 
@@ -46,9 +43,7 @@ export class ChatTranscriptView {
         this.actor = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
             x_expand: true,
-            style_class: variant === 'spotlight'
-                ? 'boxxy-transcript-root boxxy-transcript-spotlight'
-                : 'boxxy-transcript-root boxxy-transcript-popup',
+            style_class: 'boxxy-transcript-root boxxy-transcript-spotlight',
         });
 
         this._greetingBox = new St.BoxLayout({
@@ -69,9 +64,7 @@ export class ChatTranscriptView {
         this.actor.add_child(this._greetingBox);
 
         this._scrollView = new St.ScrollView({
-            style_class: variant === 'spotlight'
-                ? 'boxxy-transcript-scroll-spotlight'
-                : 'boxxy-transcript-scroll-popup',
+            style_class: 'boxxy-transcript-scroll-spotlight',
             hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
             x_expand: true,
@@ -215,7 +208,7 @@ export class ChatTranscriptView {
             const errLabel = new St.Label({
                 text: errorText,
                 x_expand: true,
-                style_class: 'boxxy-quickchat-error',
+                style_class: 'boxxy-transcript-error',
             });
             errLabel.clutter_text.line_wrap = true;
             errLabel.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;

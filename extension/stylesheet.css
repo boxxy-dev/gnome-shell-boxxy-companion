@@ -291,17 +291,17 @@
     spacing: 12px;
 }
 
-.boxxy-char-quickchat-btn {
+.boxxy-char-spotlight-btn {
     padding: 7px 10px;
     border-radius: 10px;
 }
 
-.boxxy-char-quickchat-btn:hover,
-.boxxy-char-quickchat-btn:focus {
+.boxxy-char-spotlight-btn:hover,
+.boxxy-char-spotlight-btn:focus {
     background-color: rgba(255, 255, 255, 0.1);
 }
 
-.boxxy-char-quickchat-btn:active {
+.boxxy-char-spotlight-btn:active {
     background-color: rgba(255, 255, 255, 0.16);
 }
 
@@ -310,8 +310,8 @@
     margin-right: 2px;
 }
 
-.boxxy-char-quickchat-btn:hover .boxxy-char-chat-hint-icon,
-.boxxy-char-quickchat-btn:focus .boxxy-char-chat-hint-icon {
+.boxxy-char-spotlight-btn:hover .boxxy-char-chat-hint-icon,
+.boxxy-char-spotlight-btn:focus .boxxy-char-chat-hint-icon {
     color: #ffffff;
 }
 
@@ -322,113 +322,6 @@
 
 .boxxy-btn-disabled {
     opacity: 0.42;
-}
-
-/* ---- Ephemeral Inline Quick Chat ---- */
-
-.boxxy-popup-menu .boxxy-quickchat-wrapper {
-    padding: 2px 0;
-    margin: 2px 0;
-}
-
-.boxxy-quickchat-card {
-    padding: 12px;
-    spacing: 10px;
-    border-radius: 14px;
-    border-width: 1px;
-    border-style: solid;
-    background-color: rgba(255, 255, 255, 0.055);
-}
-
-.boxxy-quickchat-header {
-    spacing: 8px;
-}
-
-.boxxy-quickchat-back-btn {
-    width: 28px;
-    height: 28px;
-}
-
-.boxxy-quickchat-stage {
-    padding: 10px 12px;
-    spacing: 8px;
-    border-radius: 11px;
-    background-color: rgba(0, 0, 0, 0.24);
-}
-
-.boxxy-quickchat-prompt-box {
-    padding-bottom: 6px;
-    border-bottom-width: 1px;
-    border-style: solid;
-    border-color: rgba(255, 255, 255, 0.08);
-}
-
-.boxxy-quickchat-prompt-label {
-    font-size: 0.82em;
-    font-weight: 600;
-    color: #c0bfbc;
-}
-
-.boxxy-quickchat-thinking-row {
-    spacing: 8px;
-    padding: 2px 0;
-}
-
-.boxxy-quickchat-thinking-label {
-    font-size: 0.86em;
-    font-style: italic;
-    color: #e9d5ff;
-}
-
-.boxxy-quickchat-stop-btn {
-    width: 24px;
-    height: 24px;
-}
-
-.boxxy-quickchat-scroll {
-    max-height: 240px;
-}
-
-.boxxy-quickchat-scroll-content {
-    spacing: 4px;
-}
-
-.boxxy-quickchat-reply-label {
-    font-size: 0.91em;
-    color: #f6f5f4;
-}
-
-.boxxy-quickchat-greeting {
-    font-style: italic;
-    color: #a8a7a3;
-}
-
-.boxxy-quickchat-error {
-    color: #ff9b93;
-}
-
-.boxxy-quickchat-composer {
-    spacing: 8px;
-}
-
-.boxxy-quickchat-entry {
-    border-radius: 99px;
-    padding: 7px 13px;
-    font-size: 0.92em;
-    background-color: rgba(0, 0, 0, 0.26);
-    border-width: 1px;
-    border-style: solid;
-    border-color: rgba(255, 255, 255, 0.14);
-    color: #ffffff;
-}
-
-.boxxy-quickchat-entry:focus {
-    border-color: rgba(168, 85, 247, 0.72);
-}
-
-.boxxy-quickchat-send-btn {
-    width: 34px;
-    height: 34px;
 }
 
 /* ---- Center-Screen Character Spotlight Modal ---- */
@@ -442,14 +335,14 @@
     border-radius: 22px;
     background-color: transparent;
     box-shadow: none;
-    width: 680px;
+    width: 760px;
 }
 
 .boxxy-spotlight-dialog .modal-dialog-content-box,
 .modal-dialog.boxxy-spotlight-dialog .modal-dialog-content-box {
     padding: 0;
     spacing: 0;
-    max-width: 680px;
+    max-width: 760px;
 }
 
 .boxxy-spotlight-root {
@@ -487,38 +380,64 @@
     spacing: 6px;
 }
 
-.boxxy-spotlight-pill-inner {
-    spacing: 6px;
-}
-
 .boxxy-spotlight-pill-dot {
     width: 7px;
     height: 7px;
     border-radius: 99px;
 }
 
-.boxxy-spotlight-pill-label {
-    font-size: 0.8em;
-    font-weight: 700;
-    color: #f6f5f4;
-}
-
-.boxxy-spotlight-char-pill {
-    padding: 5px 11px;
+.boxxy-spotlight-avatar-btn {
+    padding: 1px;
     border-radius: 99px;
-    background-color: rgba(16, 16, 22, 0.68);
-    border-width: 1px;
+    background-color: rgba(16, 16, 22, 0.7);
+    border-width: 2px;
     border-style: solid;
     border-color: rgba(255, 255, 255, 0.16);
 }
 
-.boxxy-spotlight-char-pill:hover,
-.boxxy-spotlight-char-pill:focus {
-    background-color: rgba(36, 36, 46, 0.86);
-    border-color: rgba(255, 255, 255, 0.34);
+.boxxy-spotlight-avatar-btn:hover,
+.boxxy-spotlight-avatar-btn:focus {
+    background-color: rgba(36, 36, 46, 0.9);
+    border-color: rgba(255, 255, 255, 0.45);
 }
 
-.boxxy-spotlight-char-pill-selected {
+.boxxy-spotlight-avatar-btn-selected {
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+}
+
+.boxxy-spotlight-avatar-badge {
+    width: 11px;
+    height: 11px;
+    border-radius: 99px;
+    border-width: 2px;
+    border-style: solid;
+    border-color: #16161c;
+}
+
+.boxxy-spotlight-more-btn {
+    min-width: 34px;
+    height: 34px;
+    padding: 0 9px;
+    border-radius: 99px;
+    font-size: 0.78em;
+    font-weight: 800;
+    color: #e6e5e2;
+    background-color: rgba(16, 16, 22, 0.72);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+.boxxy-spotlight-more-btn:hover,
+.boxxy-spotlight-more-btn:focus {
+    background-color: rgba(44, 44, 56, 0.92);
+    border-color: rgba(255, 255, 255, 0.38);
+    color: #ffffff;
+}
+
+.boxxy-spotlight-more-btn-active {
+    background-color: rgba(255, 255, 255, 0.22);
+    border-color: rgba(255, 255, 255, 0.5);
     color: #ffffff;
 }
 
@@ -581,6 +500,19 @@
 }
 
 .boxxy-spotlight-identity-row {
+    spacing: 12px;
+}
+
+.boxxy-spotlight-identity-btn {
+    padding: 4px 8px 4px 4px;
+    border-radius: 14px;
+}
+
+.boxxy-spotlight-identity-btn:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.boxxy-spotlight-identity-inner {
     spacing: 13px;
 }
 
@@ -609,6 +541,87 @@
     color: #c8c7c3;
 }
 
+.boxxy-spotlight-hero-badges {
+    spacing: 6px;
+}
+
+.boxxy-spotlight-task-pill {
+    font-size: 0.74em;
+    font-weight: 700;
+    color: #f6f5f4;
+    background-color: rgba(16, 16, 22, 0.72);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.16);
+    border-radius: 99px;
+    padding: 3px 10px;
+}
+
+.boxxy-spotlight-task-pill:hover,
+.boxxy-spotlight-task-pill:focus {
+    background-color: rgba(36, 36, 46, 0.9);
+    color: #ffffff;
+}
+
+.boxxy-spotlight-task-pill-inner {
+    spacing: 5px;
+}
+
+.boxxy-spotlight-task-pill-label {
+    color: #f6f5f4;
+}
+
+.boxxy-spotlight-tasks-drawer {
+    padding: 6px 10px;
+    spacing: 4px;
+    border-radius: 4px 12px 12px 4px;
+    background-color: rgba(0, 0, 0, 0.28);
+    border-width: 1px;
+    border-left-width: 3px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.boxxy-spotlight-task-row {
+    spacing: 9px;
+    padding: 4px 4px;
+    border-radius: 8px;
+}
+
+.boxxy-spotlight-task-payload {
+    font-size: 0.86em;
+    font-weight: 600;
+    color: #f6f5f4;
+}
+
+.boxxy-spotlight-task-countdown {
+    font-size: 0.74em;
+    font-weight: 700;
+    color: #c8c7c3;
+    background-color: rgba(255, 255, 255, 0.08);
+    border-radius: 99px;
+    padding: 2px 8px;
+}
+
+.boxxy-spotlight-task-cancel-btn {
+    width: 24px;
+    height: 24px;
+    background-color: rgba(255, 255, 255, 0.06);
+}
+
+.boxxy-spotlight-model-pill {
+    max-width: 170px;
+    font-size: 0.74em;
+    font-weight: 700;
+    color: #d6d5d2;
+    background-color: rgba(16, 16, 22, 0.72);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.14);
+    border-radius: 99px;
+    padding: 3px 10px;
+}
+
 .boxxy-spotlight-status-pill {
     font-size: 0.76em;
     font-weight: 700;
@@ -621,6 +634,138 @@
 .boxxy-spotlight-status-live {
     color: #8ff0a4;
     background-color: rgba(51, 209, 122, 0.2);
+}
+
+/* ---- Searchable Character Picker inside Spotlight ---- */
+
+.boxxy-spotlight-picker {
+    spacing: 10px;
+    padding-bottom: 6px;
+}
+
+.boxxy-spotlight-picker-header {
+    spacing: 8px;
+}
+
+.boxxy-spotlight-picker-entry {
+    border-radius: 99px;
+    padding: 8px 14px;
+    font-size: 0.94em;
+    background-color: rgba(0, 0, 0, 0.34);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+
+.boxxy-spotlight-picker-entry:focus {
+    border-color: rgba(255, 255, 255, 0.38);
+}
+
+.boxxy-spotlight-picker-search-icon {
+    color: #9a9996;
+    margin-right: 4px;
+}
+
+.boxxy-spotlight-picker-count {
+    font-size: 0.78em;
+    font-weight: 700;
+    color: #a8a7a3;
+    background-color: rgba(255, 255, 255, 0.08);
+    border-radius: 99px;
+    padding: 4px 10px;
+}
+
+.boxxy-spotlight-picker-done-btn {
+    font-size: 0.8em;
+    font-weight: 700;
+    color: #e6e5e2;
+    background-color: rgba(255, 255, 255, 0.1);
+    border-radius: 99px;
+    padding: 6px 13px;
+}
+
+.boxxy-spotlight-picker-done-btn:hover,
+.boxxy-spotlight-picker-done-btn:focus {
+    background-color: rgba(255, 255, 255, 0.2);
+    color: #ffffff;
+}
+
+.boxxy-spotlight-picker-scroll {
+    max-height: 296px;
+}
+
+.boxxy-spotlight-picker-grid {
+    spacing: 8px;
+    padding-right: 4px;
+}
+
+.boxxy-spotlight-picker-row {
+    spacing: 8px;
+}
+
+.boxxy-spotlight-picker-card {
+    padding: 9px 11px;
+    border-radius: 13px;
+    background-color: rgba(255, 255, 255, 0.045);
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.boxxy-spotlight-picker-card:hover,
+.boxxy-spotlight-picker-card:focus {
+    background-color: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.22);
+}
+
+.boxxy-spotlight-picker-card-inner {
+    spacing: 10px;
+}
+
+.boxxy-spotlight-picker-card-text {
+    spacing: 2px;
+}
+
+.boxxy-spotlight-picker-title-row {
+    spacing: 6px;
+}
+
+.boxxy-spotlight-picker-name {
+    font-size: 0.94em;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.boxxy-spotlight-picker-task-badge {
+    spacing: 3px;
+    font-size: 0.68em;
+    font-weight: 700;
+    color: #d6d5d2;
+    background-color: rgba(255, 255, 255, 0.09);
+    border-radius: 99px;
+    padding: 1px 6px;
+}
+
+.boxxy-spotlight-picker-duty {
+    font-size: 0.78em;
+    color: #a8a7a3;
+}
+
+.boxxy-spotlight-picker-shortcut {
+    font-size: 0.7em;
+    font-weight: 700;
+    color: #8a8985;
+    background-color: rgba(255, 255, 255, 0.07);
+    border-radius: 6px;
+    padding: 2px 6px;
+}
+
+.boxxy-spotlight-picker-empty {
+    padding: 28px 12px;
+    font-size: 0.9em;
+    font-style: italic;
+    color: #9a9996;
 }
 
 /* ---- Shared Bounded Chat Transcript & Code Cards ---- */
@@ -637,10 +782,6 @@
     border-width: 1px;
     border-style: solid;
     border-color: rgba(255, 255, 255, 0.08);
-}
-
-.boxxy-transcript-scroll-popup {
-    max-height: 245px;
 }
 
 .boxxy-transcript-list {
@@ -767,6 +908,10 @@
     padding: 8px 10px;
     border-radius: 9px;
     background-color: rgba(224, 27, 36, 0.14);
+}
+
+.boxxy-transcript-error {
+    color: #ff9b93;
 }
 
 .boxxy-transcript-thinking-row {

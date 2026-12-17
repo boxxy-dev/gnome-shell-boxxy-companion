@@ -10,8 +10,7 @@ import {
     DEFAULT_SPOTLIGHT_CHAR_KEY,
     LAST_SPOTLIGHT_CHAR_KEY,
     MAX_COMPANION_UI_ITEMS,
-    SHORTCUT_ACTION_QUICK_CHAT,
-    SHORTCUT_ACTION_SPOTLIGHT,
+    SHORTCUT_ACTION_OPEN_TERMINAL,
     SHORTCUT_SLOTS,
     SHORTCUT_SPOTLIGHT_KEY,
     SPOTLIGHT_DIM_BG_KEY,
@@ -46,7 +45,7 @@ export default class BoxxyExtension extends Extension {
         this._thinkingHolders = {};
         this._avatarCache = new AvatarCache();
         this._quickSession = null;
-        this._pendingLaunch = null; // { slug: string, surface: 'spotlight' | 'popup' }
+        this._pendingSpotlightSlug = null;
         this._claimEpoch = 0;
 
         this._spotlight = new CharacterSpotlight({
@@ -61,6 +60,7 @@ export default class BoxxyExtension extends Extension {
             onStartAgent: () => startAgentDaemon(),
             onSendQuery: query => void this._sendQuickChatQuery(query),
             onAbortTurn: () => void this._abortQuickChatTurn(),
+            onCancelTask: (paneId, taskId) => void this._agent?.cancelPendingTask(paneId, taskId),
         });
 
         this._indicator = new BoxxyIndicator({
@@ -73,25 +73,13 @@ export default class BoxxyExtension extends Extension {
             onStopDevAgent: busName => void this._devWatcher?.stopInstance(busName),
             onReloadDevAgent: busName => void this._devWatcher?.reloadInstance(busName),
             onOpenSpotlight: () => void this._summonSpotlight(''),
+            onOpenSpotlightCharacter: charInfo => void this._openSpotlightForCharacter(charInfo),
             onOpenTerminal: () => focusOrLaunchBoxxyWindow(),
             onOpenPreferences: () => this.openPreferences(),
             onMenuOpened: () => this._agent?.refreshVolatile(),
             onFocusPane: paneId => void this._focusPane(paneId),
             onSpawnCharacter: charKey => void this._spawnCharacter(charKey),
-            onQuickChatStart: charInfo =>
-                void this._openCompanionChat(
-                    charInfo,
-                    'popup',
-                    this._shouldForceNewOnOpen(charInfo, 'popup')
-                ),
-            onQuickChatNew: () => void this._startNewConversation(),
-            onQuickChatExit: charInfo => void this._exitCompanionSession(charInfo),
-            onQuickChatClose: () => void this._parkCurrentSession(true),
-            onQuickChatExpandSpotlight: () => void this._promotePopupChatToSpotlight(),
-            onQuickChatContinue: () => void this._continueQuickChatInApp(),
-            onQuickChatSendAndContinue: query => void this._sendAndContinueInApp(query),
-            onQuickChatSend: query => void this._sendQuickChatQuery(query),
-            onQuickChatAbort: () => void this._abortQuickChatTurn(),
+            onExitCompanionCharacter: charInfo => void this._exitCompanionSession(charInfo),
             onRestoreDetached: pid => void this._restoreDetached(pid),
             onTerminateDetached: pid => void this._agent?.terminateDetachedSession(pid),
             onCancelTask: (paneId, taskId) => void this._agent?.cancelPendingTask(paneId, taskId),
@@ -143,11 +131,13 @@ export default class BoxxyExtension extends Extension {
                     this._catalog = [];
                     this._claims = [];
                     this._thinkingHolders = {};
-                    this._pendingLaunch = null;
+                    this._pendingSpotlightSlug = null;
                     this._teardownQuickSessionLocal();
                 }
                 this._indicator?.setDaemonRunning(running);
                 this._spotlight?.setDaemonRunning(running);
+                if (!running)
+                    this._spotlight?.setPendingTasks([]);
             },
             onStatusMetadata: meta => {
                 this._thinkingHolders =
@@ -169,6 +159,7 @@ export default class BoxxyExtension extends Extension {
             },
             onTasksChanged: tasks => {
                 this._indicator?.setPendingTasks(tasks);
+                this._spotlight?.setPendingTasks(tasks);
             },
         });
 
@@ -183,7 +174,7 @@ export default class BoxxyExtension extends Extension {
 
     disable() {
         this._teardownShortcuts();
-        this._pendingLaunch = null;
+        this._pendingSpotlightSlug = null;
         this._claimEpoch++;
 
         if (this._autoExpandSigId && this._settings) {
@@ -322,7 +313,7 @@ export default class BoxxyExtension extends Extension {
         return false;
     }
 
-    _shouldForceNewOnOpen(charInfo, targetSurface = 'spotlight') {
+    _shouldForceNewOnOpen(charInfo) {
         if (!this._settings?.get_boolean(ALWAYS_NEW_CHAT_KEY))
             return false;
 
@@ -330,13 +321,12 @@ export default class BoxxyExtension extends Extension {
         if (!charId)
             return false;
 
-        // Clicking the already-open character pill while Spotlight / Quick Chat is visible
+        // Clicking the already-open character pill while Spotlight is visible
         // should never wipe the conversation currently on screen.
         const alreadyVisibleOnChar =
             this._quickSession?.characterId === charId &&
             this._quickSession.ready &&
-            ((targetSurface === 'spotlight' && this._spotlight?.isOpen) ||
-             (targetSurface === 'popup' && this._indicator?.isMenuOpen && this._quickSession.surface === 'popup'));
+            Boolean(this._spotlight?.isOpen);
         if (alreadyVisibleOnChar)
             return false;
 
@@ -348,10 +338,7 @@ export default class BoxxyExtension extends Extension {
         this._indicator?.clearUnreadBadge();
 
         if (!this._agent?.isRunning) {
-            this._pendingLaunch = {
-                slug: preferredKey,
-                surface: 'spotlight',
-            };
+            this._pendingSpotlightSlug = preferredKey;
             startAgentDaemon();
             this._spotlight?.presentSession(null, null);
             this._spotlight?.open();
@@ -359,6 +346,7 @@ export default class BoxxyExtension extends Extension {
         }
 
         void this._agent.fetchStatus();
+        void this._refreshPromptHistory();
         const target = this._resolveDefaultSpotlightTarget(preferredKey);
 
         if (!target) {
@@ -374,12 +362,21 @@ export default class BoxxyExtension extends Extension {
         if (!charInfo)
             return;
 
-        const forceNew = this._shouldForceNewOnOpen(charInfo, 'spotlight');
+        const forceNew = this._shouldForceNewOnOpen(charInfo);
         this._rememberSpotlightCharacter(charInfo);
         this._indicator?.closeMenu();
         this._indicator?.clearUnreadBadge();
+        void this._refreshPromptHistory();
 
-        await this._openCompanionChat(charInfo, 'spotlight', forceNew);
+        await this._openCompanionChat(charInfo, forceNew);
+    }
+
+    async _refreshPromptHistory() {
+        if (!this._agent?.isRunning || !this._spotlight)
+            return;
+        const history = await this._agent.getPromptHistory();
+        if (Array.isArray(history))
+            this._spotlight?.setPromptHistory(history);
     }
 
     async _startNewConversation() {
@@ -389,8 +386,7 @@ export default class BoxxyExtension extends Extension {
         if (!charInfo)
             return;
 
-        const surface = this._quickSession?.surface || 'spotlight';
-        await this._openCompanionChat(charInfo, surface, true);
+        await this._openCompanionChat(charInfo, true);
     }
 
     _rememberSpotlightCharacter(charInfo) {
@@ -401,25 +397,6 @@ export default class BoxxyExtension extends Extension {
             this._settings.set_string(LAST_SPOTLIGHT_CHAR_KEY, slug);
     }
 
-    async _promotePopupChatToSpotlight() {
-        if (!this._quickSession) {
-            await this._summonSpotlight('');
-            return;
-        }
-
-        const charInfo =
-            this._findCharacter(this._quickSession.characterId) ||
-            this._quickSession.charInfo;
-        if (!charInfo)
-            return;
-
-        this._rememberSpotlightCharacter(charInfo);
-        this._quickSession.surface = 'spotlight';
-        this._indicator?.hideQuickChat();
-        this._spotlight?.presentSession(charInfo, this._quickSession);
-        this._spotlight?.open();
-    }
-
     async _handleSpotlightDismissed() {
         if (!this._quickSession)
             return;
@@ -427,17 +404,10 @@ export default class BoxxyExtension extends Extension {
         // If a turn is actively running when Spotlight is dismissed, keep the D-Bus
         // event subscription alive in the background so the top-bar badge notifies
         // the user when the answer completes.
-        if (this._quickSession.thinking) {
-            this._quickSession.surface = 'popup';
-            const charInfo =
-                this._findCharacter(this._quickSession.characterId) ||
-                this._quickSession.charInfo;
-            if (charInfo)
-                this._indicator?.showQuickChat(charInfo, this._quickSession);
+        if (this._quickSession.thinking)
             return;
-        }
 
-        await this._parkCurrentSession(true);
+        await this._parkCurrentSession();
     }
 
     async _handleShortcut(index) {
@@ -450,16 +420,11 @@ export default class BoxxyExtension extends Extension {
             return;
 
         const action = this._settings.get_string('shortcut-action');
+        const useTerminal = action === SHORTCUT_ACTION_OPEN_TERMINAL;
 
         if (!this._agent?.isRunning) {
-            if (action === SHORTCUT_ACTION_SPOTLIGHT) {
+            if (!useTerminal) {
                 await this._summonSpotlight(slug);
-                return;
-            }
-            if (action === SHORTCUT_ACTION_QUICK_CHAT) {
-                this._pendingLaunch = {slug, surface: 'popup'};
-                startAgentDaemon();
-                this._indicator?.openMenu();
                 return;
             }
             launchBoxxyTerminal();
@@ -470,7 +435,7 @@ export default class BoxxyExtension extends Extension {
 
         // Toggle closed if Spotlight is already open on this exact character
         if (
-            action === SHORTCUT_ACTION_SPOTLIGHT &&
+            !useTerminal &&
             this._spotlight?.isOpen &&
             charInfo &&
             this._spotlight.characterId === charInfo.config?.id
@@ -480,20 +445,11 @@ export default class BoxxyExtension extends Extension {
             return;
         }
 
-        if (action === SHORTCUT_ACTION_SPOTLIGHT) {
+        if (!useTerminal) {
             if (charInfo)
                 await this._openSpotlightForCharacter(charInfo);
             else
                 await this._summonSpotlight(slug);
-            return;
-        }
-
-        if (action === SHORTCUT_ACTION_QUICK_CHAT && charInfo) {
-            if (this._spotlight?.isOpen)
-                this._spotlight.close();
-            const forceNew = this._shouldForceNewOnOpen(charInfo, 'popup');
-            this._indicator?.openMenu();
-            await this._openCompanionChat(charInfo, 'popup', forceNew);
             return;
         }
 
@@ -519,21 +475,13 @@ export default class BoxxyExtension extends Extension {
     }
 
     _reconcileQuickSessionWithCatalog(catalog, claims = []) {
-        if (this._pendingLaunch && Array.isArray(catalog) && catalog.length > 0) {
-            const pending = this._pendingLaunch;
-            this._pendingLaunch = null;
-            const info = this._resolveDefaultSpotlightTarget(pending.slug);
-
-            if (pending.surface === 'spotlight') {
-                if (info)
-                    void this._openSpotlightForCharacter(info);
-                return;
-            }
-            if (info) {
-                const forceNew = this._shouldForceNewOnOpen(info, 'popup');
-                void this._openCompanionChat(info, 'popup', forceNew);
-                return;
-            }
+        if (this._pendingSpotlightSlug !== null && Array.isArray(catalog) && catalog.length > 0) {
+            const slug = this._pendingSpotlightSlug;
+            this._pendingSpotlightSlug = null;
+            const info = this._resolveDefaultSpotlightTarget(slug);
+            if (info)
+                void this._openSpotlightForCharacter(info);
+            return;
         }
 
         if (!this._quickSession)
@@ -543,10 +491,8 @@ export default class BoxxyExtension extends Extension {
             c => c.config?.id === this._quickSession.characterId
         );
         if (!currentInfo) {
-            const wasSpotlight = this._quickSession.surface === 'spotlight';
             this._teardownQuickSessionLocal();
-            this._indicator?.hideQuickChat();
-            if (wasSpotlight && this._spotlight?.isOpen)
+            if (this._spotlight?.isOpen)
                 this._spotlight.close();
             return;
         }
@@ -564,13 +510,10 @@ export default class BoxxyExtension extends Extension {
             this._quickSession.ready &&
             activeClaim.session_id !== this._quickSession.sessionId
         ) {
-            const surface = this._quickSession.surface;
-            const anyVisible = Boolean(this._spotlight?.isOpen || this._indicator?.isMenuOpen);
+            const isVisible = Boolean(this._spotlight?.isOpen);
             this._teardownQuickSessionLocal();
-            if (anyVisible)
-                void this._openCompanionChat(currentInfo, surface, false);
-            else
-                this._indicator?.hideQuickChat();
+            if (isVisible)
+                void this._openCompanionChat(currentInfo, false);
             return;
         }
 
@@ -585,13 +528,11 @@ export default class BoxxyExtension extends Extension {
         } else if (this._quickSession.surfaceOwner === 'pane') {
             // The Terminal pane closed — seamlessly re-open/resume under Companion ownership if visible!
             if (!activeClaim) {
-                if (this._spotlight?.isOpen || this._indicator?.isMenuOpen) {
-                    const surface = this._quickSession.surface;
+                if (this._spotlight?.isOpen) {
                     this._teardownQuickSessionLocal();
-                    void this._openCompanionChat(currentInfo, surface, false);
+                    void this._openCompanionChat(currentInfo, false);
                 } else {
                     this._teardownQuickSessionLocal();
-                    this._indicator?.hideQuickChat();
                 }
             }
         }
@@ -609,10 +550,7 @@ export default class BoxxyExtension extends Extension {
     _syncActiveSurface() {
         if (!this._quickSession)
             return;
-        if (this._quickSession.surface === 'spotlight')
-            this._spotlight?.syncSessionState(this._quickSession);
-        else
-            this._indicator?.syncQuickChat(this._quickSession);
+        this._spotlight?.syncSessionState(this._quickSession);
     }
 
     _syncLocalThinkingHolder(statusText = '') {
@@ -630,30 +568,22 @@ export default class BoxxyExtension extends Extension {
         this._spotlight?.setThinkingHolders(this._thinkingHolders);
     }
 
-    async _openCompanionChat(charInfo, surface = 'spotlight', forceNew = false) {
+    async _openCompanionChat(charInfo, forceNew = false) {
         const charId = charInfo?.config?.id;
         if (!charId || !this._agent?.isRunning)
             return;
 
-        // Already connected to this exact character and not forcing a new chat — just switch/focus!
+        // Already connected to this exact character and not forcing a new chat — just focus!
         if (!forceNew && this._quickSession?.characterId === charId && this._quickSession.ready) {
             this._quickSession.charInfo = charInfo;
-            this._quickSession.surface = surface;
-            if (surface === 'spotlight') {
-                this._indicator?.hideQuickChat();
-                this._spotlight?.presentSession(charInfo, this._quickSession);
-                this._spotlight?.open();
-            } else {
-                if (this._spotlight?.isOpen)
-                    this._spotlight.close();
-                this._indicator?.showQuickChat(charInfo, this._quickSession);
-            }
+            this._spotlight?.presentSession(charInfo, this._quickSession);
+            this._spotlight?.open();
             return;
         }
 
         if (this._quickSession) {
             if (this._quickSession.characterId !== charId)
-                await this._parkCurrentSession(surface !== 'popup');
+                await this._parkCurrentSession();
             else
                 this._teardownQuickSessionLocal();
         }
@@ -664,7 +594,6 @@ export default class BoxxyExtension extends Extension {
             sessionId: '',
             characterId: charId,
             charInfo,
-            surface,
             surfaceOwner: isCharacterActive(charInfo) ? 'pane' : 'companion',
             paneId: getActivePaneId(charInfo),
             ready: false,
@@ -677,15 +606,8 @@ export default class BoxxyExtension extends Extension {
             unsubscribe: null,
         };
 
-        if (surface === 'spotlight') {
-            this._indicator?.hideQuickChat();
-            this._spotlight?.presentSession(charInfo, this._quickSession);
-            this._spotlight?.open();
-        } else {
-            if (this._spotlight?.isOpen)
-                this._spotlight.close();
-            this._indicator?.showQuickChat(charInfo, this._quickSession);
-        }
+        this._spotlight?.presentSession(charInfo, this._quickSession);
+        this._spotlight?.open();
 
         const res = await this._agent.openCompanionSession(charId, forceNew);
         if (epoch !== this._claimEpoch || !this._quickSession)
@@ -726,14 +648,11 @@ export default class BoxxyExtension extends Extension {
         this._syncActiveSurface();
     }
 
-    async _parkCurrentSession(restoreRoster = true) {
+    async _parkCurrentSession() {
         this._claimEpoch++;
         const prev = this._quickSession;
         this._quickSession = null;
         prev?.unsubscribe?.();
-
-        if (restoreRoster)
-            this._indicator?.hideQuickChat();
 
         if (prev?.holderId && prev.surfaceOwner === 'companion') {
             // Unused 0-turn companion claims are torn down by `ParkCompanionHolder`; prune
@@ -770,11 +689,9 @@ export default class BoxxyExtension extends Extension {
             '';
 
         if (this._quickSession?.characterId === charId) {
-            const wasSpotlight = this._quickSession.surface === 'spotlight';
             this._syncLocalThinkingHolder('');
             this._teardownQuickSessionLocal();
-            this._indicator?.hideQuickChat();
-            if (wasSpotlight && this._spotlight?.isOpen)
+            if (this._spotlight?.isOpen)
                 this._spotlight.close();
         }
 
@@ -801,7 +718,6 @@ export default class BoxxyExtension extends Extension {
     async _continueQuickChatInApp() {
         const prev = this._quickSession;
         this._teardownQuickSessionLocal();
-        this._indicator?.hideQuickChat();
         if (this._spotlight?.isOpen)
             this._spotlight.close();
 
@@ -907,8 +823,6 @@ export default class BoxxyExtension extends Extension {
         if (!this._quickSession || this._quickSession.sessionId !== sessionId || !event)
             return;
 
-        const isSpotlight = this._quickSession.surface === 'spotlight';
-
         if ('UserMessage' in event) {
             const content = (event.UserMessage?.content || '').trim();
             if (content && content === this._quickSession.pendingLocalEcho) {
@@ -954,10 +868,7 @@ export default class BoxxyExtension extends Extension {
             this._quickSession.statusText = status;
             if (this._quickSession.thinking)
                 this._syncLocalThinkingHolder(status);
-            if (isSpotlight)
-                this._spotlight?.setStatusText(status);
-            else
-                this._indicator?.setQuickChatStatus(status);
+            this._spotlight?.setStatusText(status);
             return;
         }
 
@@ -966,10 +877,7 @@ export default class BoxxyExtension extends Extension {
                 const status = 'Replying…';
                 this._quickSession.statusText = status;
                 this._syncLocalThinkingHolder(status);
-                if (isSpotlight)
-                    this._spotlight?.setStatusText(status);
-                else
-                    this._indicator?.setQuickChatStatus(status);
+                this._spotlight?.setStatusText(status);
             }
             return;
         }
@@ -1035,8 +943,7 @@ export default class BoxxyExtension extends Extension {
             }
             this._syncActiveSurface();
 
-            const anyVisible = Boolean(this._spotlight?.isOpen || this._indicator?.isMenuOpen);
-            if (!anyVisible && (cleanText || artifacts.length > 0))
+            if (!this._spotlight?.isOpen && (cleanText || artifacts.length > 0))
                 this._indicator?.markUnreadReply();
             return;
         }
@@ -1077,7 +984,6 @@ export default class BoxxyExtension extends Extension {
 
         if (event === 'Evicted' || ('Evicted' in Object(event))) {
             this._teardownQuickSessionLocal();
-            this._indicator?.hideQuickChat();
             if (this._spotlight?.isOpen)
                 this._spotlight.close();
         }

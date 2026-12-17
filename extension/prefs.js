@@ -16,7 +16,6 @@ import {
     METHOD_GET_DAEMON_STATUS,
     METHOD_GET_SNAPSHOT,
     SHORTCUT_ACTION_OPEN_TERMINAL,
-    SHORTCUT_ACTION_QUICK_CHAT,
     SHORTCUT_ACTION_SPOTLIGHT,
     SHORTCUT_SLOTS,
     SHORTCUT_SPOTLIGHT_KEY,
@@ -591,7 +590,7 @@ export default class BoxxyPreferences extends ExtensionPreferences {
         );
         spotlightGroup.add(dimBgRow);
 
-        // 2. Character Shortcut Behavior (Clean 3-Mode Radio Switcher — zero ComboRow truncation)
+        // 2. Character Shortcut Behavior (Clean 2-Mode Radio Switcher — zero ComboRow truncation)
         const behaviorGroup = new Adw.PreferencesGroup({
             title: 'Character Shortcut Behavior',
             description: 'Choose how direct character shortcuts behave when that character is available. Active terminal panes are always focused immediately.',
@@ -604,12 +603,6 @@ export default class BoxxyPreferences extends ExtensionPreferences {
                 title: 'Character Spotlight (Center Screen)',
                 subtitle: 'Open the widescreen center-screen Shell dialog with character portrait and instant chat',
                 icon: 'system-search-symbolic',
-            },
-            {
-                id: SHORTCUT_ACTION_QUICK_CHAT,
-                title: 'Top-Bar Quick Chat',
-                subtitle: 'Open the compact inline chat card inside the top panel menu',
-                icon: 'user-available-symbolic',
             },
             {
                 id: SHORTCUT_ACTION_OPEN_TERMINAL,

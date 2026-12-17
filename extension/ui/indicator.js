@@ -8,7 +8,6 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {CharactersSection} from './sections/charactersSection.js';
 import {DetachedSection} from './sections/detachedSection.js';
-import {QuickChatSection} from './sections/quickChatSection.js';
 import {TasksSection} from './sections/tasksSection.js';
 
 export class BoxxyIndicator {
@@ -22,20 +21,13 @@ export class BoxxyIndicator {
         onStopDevAgent,
         onReloadDevAgent,
         onOpenSpotlight,
+        onOpenSpotlightCharacter,
         onOpenTerminal,
         onOpenPreferences,
         onMenuOpened,
         onFocusPane,
         onSpawnCharacter,
-        onQuickChatStart,
-        onQuickChatNew,
-        onQuickChatExit,
-        onQuickChatClose,
-        onQuickChatExpandSpotlight,
-        onQuickChatContinue,
-        onQuickChatSendAndContinue,
-        onQuickChatSend,
-        onQuickChatAbort,
+        onExitCompanionCharacter,
         onRestoreDetached,
         onTerminateDetached,
         onCancelTask,
@@ -48,20 +40,13 @@ export class BoxxyIndicator {
         this._onStopDevAgent = onStopDevAgent;
         this._onReloadDevAgent = onReloadDevAgent;
         this._onOpenSpotlight = onOpenSpotlight;
+        this._onOpenSpotlightCharacter = onOpenSpotlightCharacter;
         this._onOpenTerminal = onOpenTerminal;
         this._onOpenPreferences = onOpenPreferences;
         this._onMenuOpened = onMenuOpened;
         this._onFocusPane = onFocusPane;
         this._onSpawnCharacter = onSpawnCharacter;
-        this._onQuickChatStart = onQuickChatStart;
-        this._onQuickChatNew = onQuickChatNew;
-        this._onQuickChatExit = onQuickChatExit;
-        this._onQuickChatClose = onQuickChatClose;
-        this._onQuickChatExpandSpotlight = onQuickChatExpandSpotlight;
-        this._onQuickChatContinue = onQuickChatContinue;
-        this._onQuickChatSendAndContinue = onQuickChatSendAndContinue;
-        this._onQuickChatSend = onQuickChatSend;
-        this._onQuickChatAbort = onQuickChatAbort;
+        this._onExitCompanionCharacter = onExitCompanionCharacter;
         this._onRestoreDetached = onRestoreDetached;
         this._onTerminateDetached = onTerminateDetached;
         this._onCancelTask = onCancelTask;
@@ -80,7 +65,7 @@ export class BoxxyIndicator {
         this._detached = [];
         this._tasks = [];
         this._devInstances = [];
-        this._hasUnreadQuickReply = false;
+        this._hasUnreadReply = false;
 
         this._dirty = {
             dev: false,
@@ -120,14 +105,12 @@ export class BoxxyIndicator {
 
         this._menuOpenSignalId = menu.connect('open-state-changed', (_menu, isOpen) => {
             if (isOpen) {
-                if (this._hasUnreadQuickReply) {
-                    this._hasUnreadQuickReply = false;
+                if (this._hasUnreadReply) {
+                    this._hasUnreadReply = false;
                     this._updateBadge();
                 }
                 this._flushDirtySections();
                 this._tasksSection.startCountdown();
-                if (this._quickChatSection.isOpen)
-                    this._quickChatSection.focusEntry();
                 this._onMenuOpened();
             } else {
                 this._tasksSection.stopCountdown();
@@ -166,54 +149,28 @@ export class BoxxyIndicator {
         });
         menu.addMenuItem(this._tasksSection.section);
 
-        // 5. Inline Quick Chat View
-        this._quickChatSection = new QuickChatSection({
-            avatarCache: this._avatarCache,
-            onBack: () => this._onQuickChatClose(),
-            onNewChat: () => this._onQuickChatNew(),
-            onExitSession: charInfo => this._onQuickChatExit?.(charInfo),
-            onExpandSpotlight: () => {
-                menu.close();
-                this._onQuickChatExpandSpotlight();
-            },
-            onContinueInApp: () => {
-                menu.close();
-                this._onQuickChatContinue();
-            },
-            onFocusPane: paneId => {
-                menu.close();
-                this._onFocusPane(paneId);
-            },
-            onSendAndContinue: query => {
-                menu.close();
-                this._onQuickChatSendAndContinue(query);
-            },
-            onSendQuery: query => this._onQuickChatSend(query),
-            onAbortTurn: () => this._onQuickChatAbort(),
-        });
-        menu.addMenuItem(this._quickChatSection.section);
-
-        // 6. Character Roster
+        // 5. Character Roster
         this._charactersSection = new CharactersSection({
             avatarCache: this._avatarCache,
             onFocusCharacter: paneId => {
                 menu.close();
                 this._onFocusPane(paneId);
             },
-            onQuickChatCharacter: charInfo => {
-                this._onQuickChatStart(charInfo);
+            onOpenSpotlightCharacter: charInfo => {
+                menu.close();
+                this._onOpenSpotlightCharacter(charInfo);
             },
             onSpawnCharacter: charKey => {
                 menu.close();
                 this._onSpawnCharacter(charKey);
             },
             onExitCompanionCharacter: charInfo => {
-                this._onQuickChatExit?.(charInfo);
+                this._onExitCompanionCharacter?.(charInfo);
             },
         });
         menu.addMenuItem(this._charactersSection.section);
 
-        // 7. Footer Quick Actions
+        // 6. Footer Quick Actions
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         const spotlightItem = this._createFooterActionItem(
             'Character Spotlight',
@@ -255,7 +212,6 @@ export class BoxxyIndicator {
 
     destroy() {
         this._tasksSection.destroy();
-        this._quickChatSection?.destroy();
         if (this._menuOpenSignalId && this.button) {
             this.button.menu.disconnect(this._menuOpenSignalId);
             this._menuOpenSignalId = 0;
@@ -267,7 +223,6 @@ export class BoxxyIndicator {
         this._devSection = null;
         this._detachedSection = null;
         this._tasksSection = null;
-        this._quickChatSection = null;
         this._charactersSection = null;
         this._statusDot = null;
         this._agentTitleLabel = null;
@@ -298,7 +253,7 @@ export class BoxxyIndicator {
 
     setAutoExpandCharacters(enabled) {
         this._charactersSection?.setAutoExpand(enabled);
-        if (this.isMenuOpen && !this._quickChatSection?.isOpen)
+        if (this.isMenuOpen)
             this._renderCharactersSection();
         else
             this._dirty.characters = true;
@@ -321,45 +276,14 @@ export class BoxxyIndicator {
     }
 
     clearUnreadBadge() {
-        if (this._hasUnreadQuickReply) {
-            this._hasUnreadQuickReply = false;
+        if (this._hasUnreadReply) {
+            this._hasUnreadReply = false;
             this._updateBadge();
         }
     }
 
     markUnreadReply() {
-        this._hasUnreadQuickReply = true;
-        this._updateBadge();
-    }
-
-    showQuickChat(charInfo, sessionState = null) {
-        if (!this._quickChatSection)
-            return;
-        this._hasUnreadQuickReply = false;
-        this._charactersSection.clear();
-        this._quickChatSection.openCharacter(charInfo, sessionState);
-        this._updateBadge();
-    }
-
-    syncQuickChat(sessionState) {
-        this._quickChatSection?.syncSessionState(sessionState);
-    }
-
-    setQuickChatStatus(statusText) {
-        this._quickChatSection?.setStatusText(statusText);
-    }
-
-    hideQuickChat() {
-        if (!this._quickChatSection)
-            return;
-        this._hasUnreadQuickReply = false;
-        this._quickChatSection.clear();
-        if (this.isMenuOpen) {
-            this._dirty.characters = false;
-            this._renderCharactersSection();
-        } else {
-            this._dirty.characters = true;
-        }
+        this._hasUnreadReply = true;
         this._updateBadge();
     }
 
@@ -494,13 +418,12 @@ export class BoxxyIndicator {
             this._claims = [];
             this._detached = [];
             this._tasks = [];
-            this._hasUnreadQuickReply = false;
+            this._hasUnreadReply = false;
             this._dirty.detached = false;
             this._dirty.tasks = false;
             this._dirty.characters = false;
             this._detachedSection.clear();
             this._tasksSection.clear();
-            this._quickChatSection.clear();
             this._charactersSection.clear();
             this._updateBadge();
         }
@@ -513,12 +436,10 @@ export class BoxxyIndicator {
         if (meta?.config_dir)
             this._avatarCache.setConfigDir(meta.config_dir);
         this._syncAgentHeader();
-        if (this.isMenuOpen) {
-            if (!this._quickChatSection.isOpen)
-                this._renderCharactersSection();
-        } else {
+        if (this.isMenuOpen)
+            this._renderCharactersSection();
+        else
             this._dirty.characters = true;
-        }
     }
 
     setDevInstances(instances) {
@@ -536,8 +457,7 @@ export class BoxxyIndicator {
         this._claims = Array.isArray(claims) ? claims : [];
         if (this.isMenuOpen) {
             this._dirty.characters = false;
-            if (!this._quickChatSection.isOpen)
-                this._renderCharactersSection();
+            this._renderCharactersSection();
             if (this._detached.length > 0)
                 this._detachedSection.render(this._detached, this._catalog);
             if (this._tasks.length > 0)
@@ -588,8 +508,7 @@ export class BoxxyIndicator {
         }
         if (this._dirty.characters) {
             this._dirty.characters = false;
-            if (!this._quickChatSection.isOpen)
-                this._renderCharactersSection();
+            this._renderCharactersSection();
         }
     }
 
@@ -697,7 +616,7 @@ export class BoxxyIndicator {
                 this._badgeLabel.add_style_class_name('boxxy-panel-badge-warning');
             else
                 this._badgeLabel.remove_style_class_name('boxxy-panel-badge-warning');
-        } else if (this._hasUnreadQuickReply) {
+        } else if (this._hasUnreadReply) {
             this._badgeLabel.set_text('•');
             this._badgeLabel.visible = true;
             this._badgeLabel.remove_style_class_name('boxxy-panel-badge-warning');

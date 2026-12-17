@@ -17,6 +17,7 @@ import {
     METHOD_GET_DAEMON_STATUS,
     METHOD_GET_DETACHED,
     METHOD_GET_PENDING_TASKS,
+    METHOD_GET_PROMPT_HISTORY,
     METHOD_GET_SNAPSHOT,
     METHOD_GET_VERSION,
     METHOD_OPEN_COMPANION_SESSION,
@@ -31,6 +32,7 @@ import {
     METHOD_RESTORE_DETACHED,
     METHOD_TERMINATE_DETACHED,
     METHOD_TRY_CLAIM_CHARACTER,
+    PROMPT_HISTORY_LIMIT,
     SIGNAL_CLAIMS_CHANGED,
     SIGNAL_CLAW_EVENT,
     SIGNAL_DETACHED_CHANGED,
@@ -408,6 +410,26 @@ export class AgentClient {
             }
             reportDbusError('RequestSpawnCharacter failed', e);
             return false;
+        }
+    }
+
+    async getPromptHistory(limit = PROMPT_HISTORY_LIMIT) {
+        if (!this._running || !this._cancellable)
+            return null;
+
+        try {
+            const reply = await this._call(
+                METHOD_GET_PROMPT_HISTORY,
+                new GLib.Variant('(u)', [Math.max(1, Math.min(100, Number(limit) || PROMPT_HISTORY_LIMIT))]),
+                '(s)'
+            );
+            const [json] = reply.deepUnpack();
+            const parsed = JSON.parse(json || '[]');
+            return Array.isArray(parsed)
+                ? parsed.filter(item => typeof item === 'string' && item.trim())
+                : [];
+        } catch (_e) {
+            return null;
         }
     }
 
